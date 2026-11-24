@@ -226,6 +226,17 @@ This should now show good agreement in both beam position and total intensity.
 If it does not, revisit the offset (step 1) and/or the intensity factor
 inputs (step 2) before proceeding.
 
+When comparing the **width** of the measured and simulated direct beams, compare
+the profiles or their RMS widths, not the FWHM: a beam a few detector columns wide
+gives a stepped profile whose FWHM jumps with the column boundaries (a D22 beam
+had a measured FWHM of 35 mm against 58 mm simulated, but RMS widths of 20.7 and
+21.1 mm, i.e. the same beam). ``mg_beam_centre_correction --mcpl <file> --figure
+png --profile_resolutions 0.004 0.0075 0.012`` draws the measured and simulated
+profiles with several detector resolutions (FWHM along the tubes, [m]); for D22
+four direct beams gave about 7 mm (the default of the ``d22`` instrument). The far
+tail of the measured profiles (1e-3 to 1e-4 of the peak, 15-30 mm beyond the beam
+edge) is a property of the detector that a Gaussian resolution does not reproduce.
+
 4. Simulating the actual sample
 -----------------------------------
 

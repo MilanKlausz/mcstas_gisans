@@ -38,6 +38,24 @@ Note that the repository also includes a slightly modified *MCPL_output* compone
    AT (0, 0, 0) RELATIVE SamplePos
    ROTATED (0,0,0) RELATIVE SamplePos
 
+Running McStas in parts
+-----------------------
+
+A McStas simulation with many neutrons is often run as several jobs (parts) whose MCPL files are merged
+(``mcpltool --merge``). Two things decide whether the merged file is right:
+
+- **Random seeds far apart.** With MPI, McStas seeds each rank with the job's seed plus the rank number, so jobs with
+  seeds 1001, 1002, ... (each with many ranks) share almost all of their random number streams: their neutrons are
+  largely duplicates, which looks like statistics but is not. Use seeds at least a million apart, e.g.
+  ``i * 1000000 + 7`` for part ``i``.
+- **Intensity of the merged file.** A McStas source normalises the neutron weights by the number of neutrons of its
+  own run, so the weights of every part already sum to the full intensity: N merged parts carry N times the intensity.
+  Divide the ``--intensity_factor`` of ``mg_run``/``mg_fit`` by N, and merge only parts with the same number of
+  neutrons (``-n``), otherwise the neutrons of the parts have different weights.
+
+Check after merging: the totals of a monitor of the parts differ by about their statistical error (not by the share
+of one rank), and the sum of the merged MCPL weights is N times that of one part.
+
 Monitors
 --------
 
