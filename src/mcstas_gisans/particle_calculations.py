@@ -39,6 +39,18 @@ def photon_energy_to_wavelength(ekin):
     """Convert photon energy to wavelength"""
     return MEV2AA / ekin
 
+class _Float64Particle:
+    """The fields of an MCPL particle as Python floats (float64). MCPL stores them in single precision; with numpy 2 a
+    single-precision scalar keeps its precision in arithmetic with Python numbers (NEP 50), with numpy 1 it was
+    promoted to double: this makes the per-particle conversion the same (double precision) with both."""
+
+    def __init__(self, particle):
+        self._particle = particle
+
+    def __getattr__(self, name):
+        return float(getattr(self._particle, name))
+
+
 def convert_neutron_properties(particle, intensity_factor, use_polarization):
     """Convert neutron properties from MCPL units
     weight: scale by intensity_factor
@@ -46,7 +58,9 @@ def convert_neutron_properties(particle, intensity_factor, use_polarization):
     direction vector -> velocity vector
     ekin: convert to wavelength
     time: ms -> s
+    (One particle at a time; get_particles uses convert_neutron_block, which gives the same values.)
     """
+    particle = _Float64Particle(particle)
     velocity_vector = get_neutron_velocity_vector(particle.ux, particle.uy, particle.uz, particle.ekin)
 
     result = (particle.weight * intensity_factor,
@@ -67,6 +81,7 @@ def convert_photon_properties(particle, intensity_factor, use_polarization):
     ekin: convert to wavelength
     time: ms -> s
     """
+    particle = _Float64Particle(particle)
     result = (particle.weight * intensity_factor,
               particle.x/100, particle.y/100, particle.z/100, #convert cm->m
               *photon_direction_to_velocity(particle.ux, particle.uy, particle.uz),
@@ -94,15 +109,15 @@ def _block_columns(block, intensity_factor, velocity, wavelength, use_polarizati
 
 def convert_neutron_block(block, intensity_factor, use_polarization):
     """
-    convert_neutron_properties for a whole MCPL particle block (mcpl.MCPLFile.particle_blocks) at once: the same
-    values (the wavelength from the same 3-vector dot product as numpy.linalg.norm of one particle), array of shape
-    (particles, columns).
+    convert_neutron_properties for a whole MCPL particle block (mcpl.MCPLFile.particle_blocks) at once, array of shape
+    (particles, columns). The speed is computed element-wise (sqrt(vx^2 + vy^2 + vz^2)), not with a BLAS dot product
+    (numpy.linalg.norm, matmul), so that the wavelengths are the same to the last bit with every numpy and BLAS build
+    (e.g. the Mac and the cluster containers); they can differ from a BLAS dot product in the last bit.
     """
     norm = np.sqrt(_float64(block.ekin) * 1e9 / VS2E)
-    velocity = [_float64(block.ux) * norm, _float64(block.uy) * norm, _float64(block.uz) * norm]
-    v = np.stack(velocity, axis=1)
-    speed = np.sqrt((v[:, None, :] @ v[:, :, None])[:, 0, 0])
-    return _block_columns(block, intensity_factor, velocity, V2L / speed, use_polarization)
+    vx, vy, vz = _float64(block.ux) * norm, _float64(block.uy) * norm, _float64(block.uz) * norm
+    speed = np.sqrt(vx * vx + vy * vy + vz * vz)
+    return _block_columns(block, intensity_factor, [vx, vy, vz], V2L / speed, use_polarization)
 
 
 def convert_photon_block(block, intensity_factor, use_polarization):

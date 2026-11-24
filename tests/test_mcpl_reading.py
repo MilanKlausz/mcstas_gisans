@@ -26,8 +26,17 @@ def assert_same_particles(particles, reference):
     wavelength = 7
     other = [k for k in range(reference.shape[1]) if k != wavelength]
     np.testing.assert_array_equal(particles[:, other], reference[:, other])
-    # the wavelength comes from the same dot product as numpy.linalg.norm; allow the last bits on other platforms/BLAS
+    # the reference wavelength uses numpy.linalg.norm (a BLAS dot product), the block reader an element-wise sum:
+    # they may differ in the last bits
     np.testing.assert_allclose(particles[:, wavelength], reference[:, wavelength], rtol=4e-16, atol=0)
+
+
+def test_block_reading_does_not_depend_on_blas():
+    """The wavelengths are computed element-wise, so that every numpy/BLAS build reads the same particles bit for bit."""
+    from mcstas_gisans.particle_calculations import V2L
+    particles, _, _ = get_particles(MCPL_FILE, 1.0, NO_LIMITS, 0.0, use_polarization=False)
+    vx, vy, vz = particles[:, 4], particles[:, 5], particles[:, 6]
+    np.testing.assert_array_equal(particles[:, 7], V2L / np.sqrt(vx * vx + vy * vy + vz * vz))
 
 
 @pytest.mark.parametrize("use_polarization", [False, True])
