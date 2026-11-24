@@ -924,14 +924,12 @@ def _set_mask_angle_range(args: Any, instrument: Any, pixel_mask: np.ndarray) ->
 
 def raw_pixel_mask(instrument: Any, mask: np.ndarray) -> np.ndarray:
     """
-    The mask of the compared image (the rotated detector image of run_simulation_evaluation, transposed there if its
-    shape requires) in the raw NeXus pixel frame [ix, iy] of the ray tracing.
+    The mask of the compared image (the rotated detector image of run_simulation_evaluation) in the raw NeXus pixel
+    frame [ix, iy] of the ray tracing.
     """
     det = instrument.detector
     raw_index = np.arange(det.pixels_x_nexus * det.pixels_y_nexus).reshape(det.pixels_x_nexus, det.pixels_y_nexus)
     rotated = det.coords.rotate_detector_image(raw_index)
-    if rotated.shape != mask.shape and rotated.T.shape == mask.shape:
-        rotated = rotated.T
     if rotated.shape != mask.shape:
         raise ValueError(f"The mask {mask.shape} does not match the detector image {rotated.shape}.")
     keep = np.zeros(raw_index.size, dtype=bool)
@@ -1254,11 +1252,10 @@ def run_simulation_evaluation(
         save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata, temp_read_chunk_size)
 
     if hist_nxs.shape != hist_sim.shape:
-        if hist_nxs.shape == hist_sim.T.shape:
-            hist_sim = hist_sim.T
-            hist_sim_error = hist_sim_error.T
-        else:
-            raise ValueError(f"Incompatible shapes: NeXus={hist_nxs.shape}, Sim={hist_sim.shape}")
+        # no transposition fallback: a transposed image would be a wrong orientation, and for a square detector it could
+        # not even be detected (both images are rotated into the sample frame by the same detector.coords)
+        raise ValueError(f"The simulated detector image {hist_sim.shape} does not match the measured one {hist_nxs.shape}: "
+                         "check --instrument, the detector pixels and --sample_orientation of the measurement.")
 
     # expected counts over the measurement time (deterministic: no Poisson sampling, which
     # would make the objective function random) and their Monte Carlo uncertainty

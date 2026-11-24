@@ -205,6 +205,30 @@ def test_1d_objective_fits_the_background_on_the_profile(tmp_path, monkeypatch):
     assert metrics_2d['poisson_deviance'] < metrics_1d['poisson_deviance']
 
 
+def test_a_measured_image_in_the_other_orientation_is_an_error_not_transposed(tmp_path, monkeypatch):
+    """A measured image with the transposed shape of the simulated one is refused (review D-03): transposing it would
+    compare a wrongly oriented image, and for a square detector it could not even be detected."""
+    counts, y_edges, z_edges = _evaluation_case(monkeypatch)          # (60, 30): not symmetric
+    with pytest.raises(ValueError, match="does not match the measured one"):
+        _evaluate(tmp_path, counts.T.copy(), z_edges, y_edges, background=4.0)
+
+
+def test_raw_pixel_mask_refuses_a_transposed_mask():
+    from mcstas_gisans.fit import raw_pixel_mask
+
+    class _Detector:
+        pixels_x_nexus, pixels_y_nexus = 6, 4
+        coords = _FakeCoords()
+
+    class _Instrument:
+        detector = _Detector()
+    mask = np.zeros((6, 4), dtype=bool)
+    mask[1, 2] = True
+    assert raw_pixel_mask(_Instrument(), mask)[1, 2] and raw_pixel_mask(_Instrument(), mask).sum() == 1
+    with pytest.raises(ValueError, match="does not match"):
+        raw_pixel_mask(_Instrument(), mask.T)
+
+
 # --- the minimised loss (--fit_objective) in fits and scans, with a fake evaluation ---
 
 def _fake_evaluation(grid_point, args, *a, **kw):
