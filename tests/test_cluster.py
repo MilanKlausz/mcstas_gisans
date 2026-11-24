@@ -213,6 +213,27 @@ def test_cluster_options():
         sys.argv = argv
 
 
+def test_tof_event_output_on_several_nodes_is_refused_by_the_parser(capsys):
+    """TOF event output (mg_run, or mg_fit without --wavelength_slice) cannot run on several nodes: refused when the
+    options are parsed, before any worker waits for a coordinator (review E-05); TOF histograms (--wavelength_slice) and
+    one node are allowed."""
+    from mcstas_gisans.run_cli import create_argparser, parse_args
+    from mcstas_gisans.fit_cli import create_fit_parser
+    tof = ["x.mcpl", "-i", "csns_vsans", "--no_mcpl_filtering", "--no_t0_correction"]
+    argv = sys.argv
+    try:
+        sys.argv = ["run"] + tof + ["--cluster_nodes", "2"]
+        with pytest.raises(SystemExit):
+            parse_args(create_argparser())
+        assert "TOF event output is not supported on several nodes" in capsys.readouterr().err
+        sys.argv = ["run"] + tof + ["--cluster_nodes", "1"]
+        assert parse_args(create_argparser()).cluster_nodes == 1
+        sys.argv = ["fit"] + tof + ["--nxs", "x.nxs", "--cluster_nodes", "2", "--wavelength_slice", "4", "5"]
+        assert parse_args(create_fit_parser()).cluster_nodes == 2
+    finally:
+        sys.argv = argv
+
+
 def test_cluster_options_do_not_change_the_fit_settings():
     from mcstas_gisans.fit_restart import NON_RESULT_OPTIONS
     assert {'cluster_nodes', 'cluster_address_file', 'cluster_timeout'} <= NON_RESULT_OPTIONS

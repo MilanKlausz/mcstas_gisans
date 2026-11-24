@@ -202,6 +202,11 @@ def parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
             parser.error("--wavelength (MCPL filtering and T0 correction with McStas monitors) cannot be combined with --wavelength_slice: "
                          "the MCPL input is filtered for the slices (or give --input_tof_limits or --no_mcpl_filtering).")
 
+    if instr_params['tof_instrument'] and not wavelength_slices and getattr(args, 'cluster_nodes', 1) > 1:
+        parser.error("--cluster_nodes: TOF event output is not supported on several nodes (the temporary event files of "
+                     "the workers would stay on the worker nodes); use one node, or mg_fit with --wavelength_slice "
+                     "(TOF histograms).")
+
     if args.no_t0_correction:
         if args.t0_fixed is not None:
             parser.error("The --no_t0_correction option can not be used together with --t0_fixed.")
