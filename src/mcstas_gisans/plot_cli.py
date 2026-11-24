@@ -78,7 +78,7 @@ def create_argparser():
     # Data slicing options
     sliceGroup = parser.add_argument_group('Data Slicing', 'Options for slicing event data (e.g. TOF).')
     sliceGroup.add_argument('--wavelength_slice', nargs=2, type=float, metavar=('MIN', 'MAX'), help='Slice TOF event data by wavelength range [angstrom] before plotting.')
-    sliceGroup.add_argument('--qy_bins', nargs=3, type=float, metavar=('START', 'STOP', 'NBINS'), help='Qy bins [1/nm] of TOF event data (like QyBins of ESS esssans): NBINS equal bins from START to STOP. Default: as many bins as detector pixels over the Qy extent of the events. Choose bins no narrower than the Q width of a pixel at the shortest wavelength, else some bins get no events. The 2D image data of monochromatic instruments keep their pixel grid. --y_plot_range only sets the axis limits.')
+    sliceGroup.add_argument('--qy_bins', nargs=3, type=float, metavar=('START', 'STOP', 'NBINS'), help='Qy bins [1/nm] of TOF event data (like QyBins of ESS esssans): NBINS equal bins from START to STOP. Default: with --wavelength_slice the Q edges of the detector pixels at the centre wavelength of the slice (the grid of mg_fit, the same for a measurement and a simulation); without a slice as many bins as detector pixels over the Qy extent of the events. Choose bins no narrower than the Q width of a pixel at the shortest wavelength, else some bins get no events. The 2D image data of monochromatic instruments keep their pixel grid. --y_plot_range only sets the axis limits.')
     sliceGroup.add_argument('--qz_bins', nargs=3, type=float, metavar=('START', 'STOP', 'NBINS'), help='Qz bins [1/nm] of TOF event data, as --qy_bins.')
 
     return parser

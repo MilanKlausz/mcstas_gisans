@@ -776,3 +776,10 @@ wavelength slice can be shown next to a simulation of the same geometry:
 the proton charge in µA·s: 142.2 µAh = 511931 µA·s; the instrument
 configuration of the measurement is that of the simulation file, or
 ``--instrument sans2d --alpha ... --sample_orientation 1`` without one).
+The Q bins of a slice are by default those of ``mg_fit``: the Q edges of the
+detector pixels at the centre wavelength of the slice, the same for the
+measurement and the simulation (``--qy_bins``/``--qz_bins`` choose others).
+Events whose Q falls outside them are not shown, as the (pixel, TOF bin) cells
+outside the grid are not compared by ``mg_fit``; for a slice that is wide
+relative to its wavelength this is a noticeable part of the events at the
+detector edges (SANS2D run 60998: 7% for 2-3 Å, 0.1% for 6.5-7.5 Å).

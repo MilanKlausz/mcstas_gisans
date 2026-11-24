@@ -169,10 +169,12 @@ def _tof_events_to_q_histogram(args: Any, instrument: Any, scipp_da: Any, y_edge
     """
     TOF event data (simulated by mg_run, or measured): Q per event (with the wavelength from its TOF and the pixel
     centre), the events of --wavelength_slice, histogrammed in the Q bins of --qy_bins / --qz_bins (as the QxBins /
-    QyBins of ESS esssans), by default the numbers of bins of the pixel grid (y_edges, z_edges) over the extent of
-    the events. The bins never depend on --y_plot_range / --z_plot_range, which only set the axis limits: bins
-    narrower than the Q width of a pixel leave bins without events (combs/stripes). Returns
-    (hist, hist_error, y_edges, z_edges) in 1/nm.
+    QyBins of ESS esssans). Default bins: with --wavelength_slice the Q edges of the detector pixels at the centre
+    wavelength of the slice (Instrument.get_q_pixel_limits, the grid of the slice in mg_fit), so that a measurement and
+    a simulation of the same instrument get the same bins; without a slice the numbers of bins of the pixel grid
+    (y_edges, z_edges) over the extent of the events. The grid used is printed. The bins never depend on
+    --y_plot_range / --z_plot_range, which only set the axis limits: bins narrower than the Q width of a pixel leave
+    bins without events (combs/stripes). Returns (hist, hist_error, y_edges, z_edges) in 1/nm.
     """
     import scipp as sc
     scipp_da = instrument.compute_q_scipp(scipp_da)
@@ -180,25 +182,40 @@ def _tof_events_to_q_histogram(args: Any, instrument: Any, scipp_da: Any, y_edge
         min_w, max_w = args.wavelength_slice
         scipp_da = scipp_da.bin(wavelength=sc.array(dims=['wavelength'], values=[min_w, max_w], unit='angstrom'))
     scipp_da = scipp_da.bins.concat()
-    # default Q bins: the number of pixel-grid bins over the extent of the events (of the slice), in 1/nm
-    events = scipp_da.bins.constituents['data']
-    event_qy, event_qz = events.coords['Qy'].values * 10.0, events.coords['Qz'].values * 10.0
-    pad = lambda lo, hi: (lo - 1e-9 * max(1.0, abs(hi - lo)), hi + 1e-9 * max(1.0, abs(hi - lo)))
-    y_min, y_max = pad(np.nanmin(event_qy), np.nanmax(event_qy))
-    z_min, z_max = pad(np.nanmin(event_qz), np.nanmax(event_qz))
-    bins_y, bins_z = len(y_edges) - 1, len(z_edges) - 1
-    if getattr(args, 'qy_bins', None):
-        y_min, y_max, bins_y = args.qy_bins[0], args.qy_bins[1], int(args.qy_bins[2])
-    if getattr(args, 'qz_bins', None):
-        z_min, z_max, bins_z = args.qz_bins[0], args.qz_bins[1], int(args.qz_bins[2])
+    edges = _default_tof_q_edges(args, instrument, scipp_da, y_edges, z_edges)  # [1/nm]
+    for axis, name in ((0, 'qy_bins'), (1, 'qz_bins')):
+        if getattr(args, name, None):
+            start, stop, number = getattr(args, name)
+            edges[axis] = (np.linspace(start, stop, int(number) + 1), f"--{name}")
+    for (values, origin), axis in zip(edges, ('Qy', 'Qz')):
+        print(f"TOF {axis} bins: {len(values) - 1} from {values[0]:.5g} to {values[-1]:.5g} 1/nm ({origin})")
     scipp_binned = scipp_da.bin(
-        Qy=sc.linspace(dim='Qy', start=y_min/10, stop=y_max/10, num=bins_y + 1, unit='1/angstrom'),
-        Qz=sc.linspace(dim='Qz', start=z_min/10, stop=z_max/10, num=bins_z + 1, unit='1/angstrom')
+        Qy=sc.array(dims=['Qy'], values=edges[0][0] / 10, unit='1/angstrom'),
+        Qz=sc.array(dims=['Qz'], values=edges[1][0] / 10, unit='1/angstrom')
     )
     scipp_hist = scipp_binned.bins.sum().transpose(['Qy', 'Qz'])
     hist = scipp_hist.values
     hist_error = np.sqrt(scipp_hist.variances) if scipp_hist.variances is not None else np.sqrt(hist)
     return hist, hist_error, scipp_hist.coords['Qy'].values * 10.0, scipp_hist.coords['Qz'].values * 10.0
+
+
+def _default_tof_q_edges(args: Any, instrument: Any, scipp_da: Any, y_edges: np.ndarray, z_edges: np.ndarray) -> List[Tuple[np.ndarray, str]]:
+    """
+    The default Q edges [1/nm] (Qy, Qz) of _tof_events_to_q_histogram with a description of their origin: the pixel
+    grid at the centre wavelength of --wavelength_slice, or (no slice) the numbers of bins of the pixel grid over the
+    extent of the events.
+    """
+    if getattr(args, 'wavelength_slice', None) is not None:
+        centre = 0.5 * (args.wavelength_slice[0] + args.wavelength_slice[1])
+        y_pix, z_pix = instrument.get_q_pixel_limits(wavelength=centre)
+        origin = f"detector pixels at the slice centre wavelength {centre:g} angstrom"
+        return [(np.asarray(y_pix, dtype=float), origin), (np.asarray(z_pix, dtype=float), origin)]
+    events = scipp_da.bins.constituents['data']
+    event_qy, event_qz = events.coords['Qy'].values * 10.0, events.coords['Qz'].values * 10.0
+    pad = lambda lo, hi: (lo - 1e-9 * max(1.0, abs(hi - lo)), hi + 1e-9 * max(1.0, abs(hi - lo)))
+    origin = "number of pixel bins over the extent of the events (no --wavelength_slice)"
+    return [(np.linspace(*pad(np.nanmin(event_qy), np.nanmax(event_qy)), len(y_edges)), origin),
+            (np.linspace(*pad(np.nanmin(event_qz), np.nanmax(event_qz)), len(z_edges)), origin)]
 
 
 def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Dict[str, Any]]]) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], float]:
