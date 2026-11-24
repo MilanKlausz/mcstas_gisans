@@ -11,8 +11,11 @@
       calculate_neutron_velocity
       calculate_neutron_wavelength
       calculate_wavenumber
+      convert_neutron_block
       convert_neutron_properties
+      convert_photon_block
       convert_photon_properties
+      get_block_converter
       get_neutron_velocity_vector
       get_particle_converter
       neutron_velocity_to_wavelength

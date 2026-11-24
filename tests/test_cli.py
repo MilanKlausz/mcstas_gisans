@@ -1,6 +1,7 @@
 """
 Tests for the command line interfaces
 """
+import os
 import pytest
 import subprocess
 import sys
@@ -66,3 +67,18 @@ def test_no_option_is_defined_twice_in_one_tool():
     for parser in (create_run_parser(), create_fit_parser(), create_plot_parser()):
         counts = Counter(s for a in parser._actions for s in a.option_strings)
         assert not [s for s, n in counts.items() if n > 1]
+
+
+# modules documented by doc/source/cli_reference.rst (sphinx-argparse) instead of the API reference
+CLI_ONLY_MODULES = {'fit_cli', 'fit_monitor_cli', 'plot_cli', 'run_cli'}
+
+
+def test_every_module_is_in_the_api_reference():
+    """A new module of the package must be listed in doc/source/api_reference.rst (review G-03)."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    package = os.path.join(root, 'src', 'mcstas_gisans')
+    modules = {name[:-3] for name in os.listdir(package) if name.endswith('.py') and name != '__init__.py'}
+    with open(os.path.join(root, 'doc', 'source', 'api_reference.rst')) as f:
+        listed = {line.strip().split('.', 1)[1] for line in f if line.strip().startswith('mcstas_gisans.')}
+    assert sorted(modules - listed - CLI_ONLY_MODULES) == []
+    assert sorted(listed - modules) == []

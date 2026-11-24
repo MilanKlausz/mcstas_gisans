@@ -26,6 +26,7 @@
       make_secondary_args
       objective_loss_key
       parse_joint_fit_arguments
+      particles_can_be_shared
       poisson_deviance_with_mc
       prepare_experimental_data
       prepare_tof_experimental_data
@@ -40,5 +41,7 @@
       save_comparison_plot
       save_joint_comparison_plot
       save_summary_csv
+      simulate_points
+      simulation_params
       validate_fit_args
    

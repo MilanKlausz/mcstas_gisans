@@ -9,6 +9,7 @@
    .. autosummary::
    
       prepare_output_dir
+      same_point
       settings_fingerprint
    
    .. rubric:: Classes
