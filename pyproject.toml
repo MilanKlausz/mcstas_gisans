@@ -33,7 +33,7 @@ all = []
 docs = ['sphinx', 'sphinx-rtd-theme', 'sphinx-argparse']
 
 [project.urls]
-Documentation = "https://docs.google.com/document/d/1F2jcDX6HxPHbGj8gAOs3vDfk9sReR1T5VZ3dW_6vVhM/edit?usp=sharing"
+Documentation = "https://milanklausz.github.io/mcstas_gisans/"
 Issues = "https://github.com/MilanKlausz/mcstas_gisans/issues"
 
 
