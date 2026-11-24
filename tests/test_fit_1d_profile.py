@@ -328,3 +328,24 @@ def test_mc_warning_refers_to_the_minimised_loss(monkeypatch, capsys):
     fit._warn_if_mc_uncertainty_large(metrics, argparse.Namespace(loss_function='poisson_deviance', fit_objective='1d'))
     out = capsys.readouterr().out
     assert f"lowers the poisson_deviance_1d from {profile['poisson_deviance_without_mc']:.4g}" in out
+
+
+def test_joint_fit_shares_the_particles_only_when_sample_2_differs_in_the_comparison_alone():
+    """fit.particles_can_be_shared (review D-07): --nxs2, --sample_arguments2, --experiment_time2, --background2 keep
+    the particles of sample 1; another MCPL file, alpha or intensity factor, or any other option, load them again."""
+    base = dict(filename='a.mcpl', alpha=0.24, intensity_factor=1.0, nxs='m1.nxs', sample_arguments='r=50',
+                experiment_time=100.0, background=1.0, nxs2=None, filename2=None, alpha2=None, intensity_factor2=None,
+                sample_arguments2=None, experiment_time2=None, background2=None, mask=np.ones(3, dtype=bool))
+
+    def secondary(**kw):
+        args = argparse.Namespace(**dict(base, **kw))
+        return args, fit.make_secondary_args(args)
+    assert fit.particles_can_be_shared(*secondary())
+    assert fit.particles_can_be_shared(*secondary(nxs2='m2.nxs', sample_arguments2='r=60', experiment_time2=50.0, background2=2.0))
+    assert fit.particles_can_be_shared(*secondary(alpha2=0.24))           # the same value as sample 1
+    assert not fit.particles_can_be_shared(*secondary(filename2='b.mcpl'))
+    assert not fit.particles_can_be_shared(*secondary(alpha2=0.3))
+    assert not fit.particles_can_be_shared(*secondary(intensity_factor2=2.0))
+    args, args2 = secondary()
+    args2.sample_size_x = 0.05                                            # an option make_secondary_args may set later
+    assert not fit.particles_can_be_shared(args, args2)

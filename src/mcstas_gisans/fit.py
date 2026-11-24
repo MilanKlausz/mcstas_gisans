@@ -633,6 +633,31 @@ def make_secondary_args(args: Any) -> Any:
         args2.background = args.background2
     return args2
 
+# Options of sample 2 (make_secondary_args) that change only the comparison with the measurement, not the incident
+# particles (get_particles, precondition, the TOF slice selection of load_and_precondition_particles)
+COMPARISON_ONLY_OPTIONS = {'nxs', 'sample_arguments', 'experiment_time', 'background'}
+
+
+def particles_can_be_shared(args: Any, args2: Any) -> bool:
+    """
+    Whether sample 2 of a joint fit can use the particles of sample 1: the two option sets differ only in
+    COMPARISON_ONLY_OPTIONS. Any other difference (another MCPL file, alpha, intensity factor, or an option added to
+    make_secondary_args later) gives sample 2 its own particles.
+    """
+    a, b = vars(args), vars(args2)
+    differing = {key for key in set(a) | set(b) if key not in COMPARISON_ONLY_OPTIONS and not _same_option(a.get(key), b.get(key))}
+    return not differing
+
+
+def _same_option(x: Any, y: Any) -> bool:
+    if isinstance(x, np.ndarray) or isinstance(y, np.ndarray):
+        return isinstance(x, np.ndarray) and isinstance(y, np.ndarray) and x.shape == y.shape and bool(np.all(x == y))
+    try:
+        return bool(x == y)
+    except Exception:  # objects without a usable comparison: treated as different (the particles are loaded again)
+        return False
+
+
 def save_joint_comparison_plot(
     hist_nxs1: np.ndarray,
     hist_nxs_error1: np.ndarray,
@@ -1740,10 +1765,8 @@ def run_automated_fit(
         args2 = make_secondary_args(args)
         hist_nxs2, hist_nxs_error2, y_edges_nxs2, z_edges_nxs2, mask2, _, _ = prepare_experimental_data(args2)
 
-        # sample 2 needs its own particles if anything that get_particles/precondition use differs
-        if (getattr(args, 'filename2', None)
-                or (getattr(args, 'alpha2', None) is not None and args.alpha2 != args.alpha)
-                or (getattr(args, 'intensity_factor2', None) is not None and args.intensity_factor2 != args.intensity_factor)):
+        # sample 2 needs its own particles unless its options differ only in what is compared (particles_can_be_shared)
+        if not particles_can_be_shared(args, args2):
             particles2, particle_type2, mcpl_metadata2 = load_and_precondition_particles(args2)
         else:
             particles2, particle_type2, mcpl_metadata2 = particles, particle_type, mcpl_metadata
