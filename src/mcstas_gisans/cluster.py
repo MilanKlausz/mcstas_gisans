@@ -72,7 +72,7 @@ def _pack(value: Any) -> Any:
     if isinstance(value, np.ndarray) and value.dtype.kind == 'f' and value.size >= 1024:
         nonzero = np.flatnonzero(value)
         if nonzero.size < value.size // 3:
-            return ('__sparse__', value.shape, value.dtype.str, nonzero.astype(np.int32), value.ravel()[nonzero])
+            return ('__sparse__', value.shape, value.dtype.str, nonzero.astype(np.int32 if value.size < 2**31 else np.int64), value.ravel()[nonzero])
     return value
 
 

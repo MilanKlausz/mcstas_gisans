@@ -188,6 +188,55 @@ def test_a_worker_gives_up_after_its_wait_timeout_on_a_stale_address_file(tmp_pa
     assert time.time() - t0 < 30
 
 
+def test_tof_histograms_on_two_nodes_reproduce_the_single_process_run(tmp_path, localhost):
+    """TOF histogram mode (mg_fit --wavelength_slice: params['tof_bin_edges']) through two nodes equals one process; the
+    sparse network packing of the (pixel, TOF bin) histograms is used on the way (review cross-check of E-03/E-08)."""
+    from mcstas_gisans import cluster
+    from mcstas_gisans.run import process_particles, process_particles_parallelly
+    particles, params = _particles_and_params()
+    params['instrument'].is_tof_instrument = True             # the d22 test setup treated as a TOF instrument
+    params['tof_bin_edges'] = np.linspace(0.0, 0.2, 41)       # 40 bins over 0-200 ms: every hit lands in a bin
+    sequential = process_particles(particles, params)
+    assert sequential['tofHist'] is not None and sequential['tofHist'].sum() > 0
+    assert np.count_nonzero(sequential['tofHist']) < sequential['tofHist'].size // 3, "the sparse packing must be used"
+    address = str(tmp_path / 'address.json')
+    worker = _start_worker(address, 2)
+    try:
+        coordinator = cluster.start_coordinator(2, address, local_processes=2, timeout=60)
+        distributed = process_particles_parallelly(particles, params, process_number=2)
+        assert all(n.done > 0 for n in coordinator.nodes), "both nodes must have processed chunks"
+    finally:
+        cluster.stop_coordinator()
+        out, code = _finish(worker)
+    np.testing.assert_allclose(distributed['tofHist'], sequential['tofHist'], rtol=1e-12, atol=0)
+    np.testing.assert_allclose(distributed['tofHistWeightsSquared'], sequential['tofHistWeightsSquared'], rtol=1e-12, atol=0)
+    assert distributed['temp_h5_paths'] == []
+    assert code == 0, out
+
+
+@pytest.mark.parametrize("array", [
+    np.zeros((40, 50)),                                              # all zero: sparse, nothing stored
+    np.where(np.arange(4000).reshape(80, 50) % 7 == 0, 1.5, 0.0),    # 1/7 non-zero: sparse
+    np.arange(1.0, 4001.0).reshape(80, 50),                          # dense: sent as it is
+    np.arange(12.0).reshape(3, 4),                                   # small: sent as it is
+    np.where(np.arange(3000) % 5 == 0, 2.5, 0.0).astype(np.float32),  # float32 keeps its dtype
+    np.arange(5000, dtype=np.int64),                                 # integers: sent as they are
+])
+def test_network_packing_round_trip_is_exact(array):
+    """cluster._pack/_unpack (results sent from the worker nodes): exact for every array kind, nested in dicts, and the
+    sparse form is used only for float arrays with few non-zero values (review E-08)."""
+    from mcstas_gisans.cluster import _pack, _unpack
+    value = {'hist': array, 'nested': {'same': array}, 'count': 3, 'none': None}
+    packed = _pack(value)
+    sparse = array.dtype.kind == 'f' and array.size >= 1024 and np.count_nonzero(array) < array.size // 3
+    assert isinstance(packed['hist'], tuple) == sparse
+    unpacked = _unpack(packed)
+    for got in (unpacked['hist'], unpacked['nested']['same']):
+        assert got.dtype == array.dtype and got.shape == array.shape
+        np.testing.assert_array_equal(got, array)
+    assert unpacked['count'] == 3 and unpacked['none'] is None
+
+
 def test_missing_workers_time_out(tmp_path, localhost):
     from mcstas_gisans import cluster
     t0 = time.time()
