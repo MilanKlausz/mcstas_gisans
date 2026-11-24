@@ -62,6 +62,8 @@ PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default Bor
 
    Configure BornAgain with the Python interpreter of the target environment (`-DPython3_EXECUTABLE=<python 3.11>`), then build the wheel with `ninja ba_wheel`.
 
+   The other dependencies (C++ compiler, CMake, Ninja, GSL, FFTW, Boost, libtiff, libcerf) can come from one dedicated Conda environment (conda-forge). **Apple silicon:** conda-forge has no `cerf` (libcerf) package for osx-arm64 (checked November 2026; it exists for Linux and Intel macOS). Build libcerf from source into the same prefix before the two libraries: https://jugit.fz-juelich.de/mlz/libcerf, tag `v3.2` (the version used with 23.0 and 24.1), configured with `-DCERF_CPP=ON` (BornAgain links the C++ library `cerfcpp`), `-DLIB_MAN=OFF -DLIB_RUN=OFF`.
+
 2. **Locate the generated `.whl` file** (in `<build_directory>/py/wheel/`):
    ```bash
    find <build_directory> -name "*.whl"
@@ -71,14 +73,19 @@ PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default Bor
    ```bash
    delocate-wheel --exclude libpython3.11.dylib --exclude libomp.dylib --exclude libc++.1 -w <output_dir> <wheel>
    ```
-   Do not bundle `libomp`: a second copy next to the one of the Conda environment (used by SciPy) aborts with `OMP: Error #15`. For 24.1, the references between BornAgain's own modules (`@rpath/_libBornAgain*.24.1.so`) have to be redirected to the copies inside the wheel (`install_name_tool -change ... @loader_path/...`) before running delocate, otherwise both copies are loaded.
+   Do not bundle `libomp`: a second copy next to the one of the Conda environment (used by SciPy) aborts with `OMP: Error #15`. For 24.1, and on Apple silicon also for 23.0, the references between BornAgain's own modules (`@rpath/_libBornAgain*.<version>.so`, while the wheel holds them as `_libBornAgain*.so`) have to be redirected to the copies inside the wheel (`install_name_tool -id @rpath/_libBornAgainX.so` and `-change ... @loader_path/_libBornAgainX.so`) before running delocate, otherwise delocate bundles every module a second time and both copies are loaded. Further points seen on Apple silicon (November 2026):
+   - The `WHEEL` metadata written by `ba_wheel` says `Tag: py3-none-any` (purelib) although the file name carries the `cp311-...-macosx_..._arm64` tag; set `Root-Is-Purelib: false` and the platform tag before repacking (`wheel unpack` / `wheel pack`).
+   - The `lib/extra` copies of GSL, FFTW, libtiff and libcerf in the wheel find their own dependencies only through `@rpath`: run delocate with `DYLD_LIBRARY_PATH` set to the `lib` folder of the build environment, from inside Python (macOS removes `DYLD_*` variables when they pass through `/bin/bash` or `/usr/bin/env`).
+   - After delocate, remove the absolute `LC_RPATH` entries that still point to the build, prefix or build-environment folders (`install_name_tool -delete_rpath`), so that `libc++`/`libomp`/`libpython` are taken from the environment the wheel is installed into, and re-sign every changed library (`codesign -f -s - <library>`): Apple silicon refuses to load a library whose signature was invalidated by `install_name_tool`.
+   - Check the installed wheel: `python -c "import bornagain"` in the target environment, and that no loaded library comes from the build folders (e.g. with `DYLD_PRINT_LIBRARIES=1`).
 
 4. **Edit `conda.yml` to point to the local wheel:**
    In `conda.yml`, locate the `- pip:` block. Replace the default `- bornagain==23.0` line with the path to your local wheel file (keep the wheel outside the repository), for example:
    ```yaml
      - pip:
        # - bornagain==23.0
-       - /path/to/wheels/bornagain-23.0-cp311-cp311-macosx_11_0_x86_64.whl
+       - /path/to/wheels/bornagain-23.0-cp311-cp311-macosx_11_0_x86_64.whl   # Intel Mac
+       # - /path/to/wheels/bornagain-23.0-cp311-cp311-macosx_14_0_arm64.whl  # Apple silicon
    ```
 
 5. **Create and activate the environment:**

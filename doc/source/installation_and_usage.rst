@@ -41,7 +41,7 @@ PyPI provides pre-built BornAgain 23.0 wheels for **Linux** (x86_64, glibc >= 2.
 Scripts to run
 --------------
 
-Installation of the *mcstas_gisans* package provides 5 main scripts that can be run from any place by invoking the following commands: (Note that when using conda to install the package, the commands will be available after the activation of the environment.)
+Installation of the *mcstas_gisans* package provides 6 scripts that can be run from any place by invoking the following commands: (Note that when using conda to install the package, the commands will be available after the activation of the environment.)
 
 1) **mg_run** – runs the BornAgain simulation and subsequent processing (this command executes the *main* function of the `src/mcstas_gisans/run.py <https://github.com/MilanKlausz/mcstas_gisans/blob/master/src/mcstas_gisans/run.py>`__ script). The output is a Scipp HDF5 file (.h5) holding the simulated detector image.
 
@@ -52,6 +52,8 @@ Installation of the *mcstas_gisans* package provides 5 main scripts that can be 
 4) **mg_fit_monitor** – fits Gaussian function to a *TOFLambda_monitor* (this command executes the *main* function of the `src/mcstas_gisans/fit_monitor.py <https://github.com/MilanKlausz/mcstas_gisans/blob/master/src/mcstas_gisans/fit_monitor.py>`__ script)
 
 5) **mg_beam_centre_correction** – performs beam centre correction on the data.
+
+6) **mg_cluster_worker** – the worker of one cluster node in a simulation or fit spread over several nodes (``mg_run``/``mg_fit --cluster_nodes``, see :doc:`dmsc_cluster`).
 
 Suggestions for setup
 ---------------------
