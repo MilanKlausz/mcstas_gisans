@@ -34,7 +34,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
-from multiprocessing.connection import Client, Listener
+from multiprocessing.connection import AuthenticationError, Client, Listener
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 _COORDINATOR = None
@@ -354,20 +354,36 @@ def _resolve(func_name: str) -> Callable:
     return getattr(importlib.import_module(module), name)
 
 
-def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -> None:
-    """Connect to the coordinator of --address_file and process its chunk tasks with a pool of `processes` until it
-    closes the connection."""
+def _connect_to_coordinator(address_file: str, wait_timeout: float):
+    """
+    Wait for the address file and connect to the coordinator in it. A file that names no listening coordinator (left by
+    an earlier run that was killed, or a reused --cluster_address_file) is not an error: the file is read again until
+    the coordinator of this run has written its address there (or wait_timeout passes).
+    """
     t0 = time.time()
+    reported = None
     while True:
         try:
             with open(address_file) as f:
                 info = json.load(f)
-            break
-        except (OSError, ValueError):
+            conn = Client((info['host'], int(info['port'])), authkey=bytes.fromhex(info['authkey']))
+            return conn, info
+        except (OSError, ValueError, KeyError, AuthenticationError) as err:
             if time.time() - t0 > wait_timeout:
-                raise RuntimeError(f"mg_cluster_worker: no coordinator address in {address_file} after {wait_timeout:g} s")
+                raise RuntimeError(f"mg_cluster_worker: no reachable coordinator in {address_file} after {wait_timeout:g} s "
+                                   f"(last problem: {err!r})")
+            if isinstance(err, (ConnectionError, AuthenticationError)) and reported != str(info):
+                reported = str(info)
+                print(f"mg_cluster_worker: the coordinator in {address_file} ({info.get('host')}:{info.get('port')}) is not "
+                      f"reachable ({type(err).__name__}); waiting for a new address (a file left by an earlier run?)", flush=True)
             time.sleep(0.5)
-    conn = Client((info['host'], int(info['port'])), authkey=bytes.fromhex(info['authkey']))
+
+
+def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -> None:
+    """Connect to the coordinator of --address_file and process its chunk tasks with a pool of `processes` until it
+    closes the connection."""
+    t0 = time.time()
+    conn, info = _connect_to_coordinator(address_file, wait_timeout)
     conn.send({'host': socket.gethostname(), 'processes': processes})
     print(f"mg_cluster_worker on {socket.gethostname()}: connected to {info['host']}:{info['port']} with {processes} "
           f"processes", flush=True)

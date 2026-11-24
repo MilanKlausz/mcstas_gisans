@@ -144,6 +144,50 @@ def test_a_chunk_error_on_a_worker_is_raised(tmp_path, localhost):
         _finish(worker)
 
 
+def test_a_worker_waits_for_a_new_coordinator_when_the_address_file_is_stale(tmp_path, localhost):
+    """An address file left by an earlier (killed) run names a closed port and another key: the worker must keep
+    waiting until this run's coordinator writes its address, not stop with ConnectionRefusedError (review E-02)."""
+    import json
+    import socket
+    from mcstas_gisans import cluster
+    from mcstas_gisans.run import process_particles, process_particles_parallelly
+    with socket.socket() as s:  # a port that nobody listens on
+        s.bind(('127.0.0.1', 0))
+        closed_port = s.getsockname()[1]
+    address = str(tmp_path / 'address.json')
+    with open(address, 'w') as f:
+        json.dump({'host': '127.0.0.1', 'port': closed_port, 'authkey': '00' * 32, 'pid': 1, 'created': 0}, f)
+    particles, params = _particles_and_params(60)
+    worker = _start_worker(address, 1)
+    try:
+        time.sleep(3)  # the worker has found the stale file and is retrying
+        assert worker.poll() is None, "the worker must not stop on a stale address file"
+        cluster.start_coordinator(2, address, local_processes=1, timeout=60)
+        distributed = process_particles_parallelly(particles, params, process_number=1)
+    finally:
+        cluster.stop_coordinator()
+        out, code = _finish(worker)
+    np.testing.assert_allclose(distributed['pixelHist'], process_particles(particles, params)['pixelHist'], rtol=1e-12, atol=0)
+    assert code == 0, out
+    assert "not reachable" in out
+
+
+def test_a_worker_gives_up_after_its_wait_timeout_on_a_stale_address_file(tmp_path):
+    import json
+    import socket
+    from mcstas_gisans.cluster import run_worker
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        closed_port = s.getsockname()[1]
+    address = str(tmp_path / 'address.json')
+    with open(address, 'w') as f:
+        json.dump({'host': '127.0.0.1', 'port': closed_port, 'authkey': '00' * 32}, f)
+    t0 = time.time()
+    with pytest.raises(RuntimeError, match='no reachable coordinator'):
+        run_worker(address, 1, wait_timeout=2)
+    assert time.time() - t0 < 30
+
+
 def test_missing_workers_time_out(tmp_path, localhost):
     from mcstas_gisans import cluster
     t0 = time.time()
