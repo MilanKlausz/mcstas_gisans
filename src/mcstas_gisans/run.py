@@ -420,13 +420,13 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
 
             event_buffer = {
                 'detector_id': np.zeros(buffer_capacity, dtype=np.int32),
-                'tof': np.zeros(buffer_capacity, dtype=np.float32),
+                'tof': np.zeros(buffer_capacity, dtype=np.float64),
                 'weight': np.zeros(buffer_capacity, dtype=np.float64)
             }
 
             f_temp = h5py.File(h5_temp_path, 'w')
             f_temp.create_dataset('detector_id', shape=(0,), maxshape=(None,), dtype=np.int32, chunks=(100_000,))
-            f_temp.create_dataset('tof', shape=(0,), maxshape=(None,), dtype=np.float32, chunks=(100_000,))
+            f_temp.create_dataset('tof', shape=(0,), maxshape=(None,), dtype=np.float64, chunks=(100_000,))
             f_temp.create_dataset('weight', shape=(0,), maxshape=(None,), dtype=np.float64, chunks=(100_000,))
 
         for id, particle in enumerate(particles):

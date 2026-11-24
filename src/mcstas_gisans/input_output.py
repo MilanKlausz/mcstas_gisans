@@ -96,9 +96,7 @@ def get_particles(filename: str, intensity_factor: float, tof_limits: List[float
 
 def load_scipp_file(filename: str) -> Any:
     """
-    Load a Scipp DataArray from an HDF5 file (.h5).
-
-    Supports both standard Scipp HDF5 format and a custom legacy TOF event format.
+    Load the Scipp data (DataGroup or DataArray) of an mg_run/mg_fit output file (.h5, scipp HDF5 format).
 
     Parameters
     ----------
@@ -108,64 +106,12 @@ def load_scipp_file(filename: str) -> Any:
     Returns
     -------
     Any
-        The loaded Scipp DataArray containing the event or histogram data.
+        The loaded Scipp object containing the event or histogram data.
     """
     import scipp as sc
-    import h5py
 
     print(f"Loading {filename}...")
-    with h5py.File(filename, 'r') as f:
-        # Check for the custom TOF event format
-        if 'detector_id' in f and 'tof' in f and 'weight' in f:
-            print("Detected custom TOF event format. Reading arrays...")
-            
-            n = f['detector_id'].shape[0]
-            det_ids = np.empty(n, dtype=np.int32)
-            tofs = np.empty(n, dtype=np.float64)
-            weights = np.empty(n, dtype=np.float64)
-            
-            chunk_size = 1000000
-            # Read data in chunks to prevent excessive memory usage with large arrays
-            for i in range(0, n, chunk_size):
-                end = min(i + chunk_size, n)
-                det_ids[i:end] = f['detector_id'][i:end]
-                tofs[i:end] = f['tof'][i:end]
-                weights[i:end] = f['weight'][i:end]
-
-            print("Creating Scipp DataArray...")
-            da = sc.DataArray(
-                data=sc.array(dims=['event'], values=weights, variances=weights**2, unit='counts'),
-                coords={
-                    'detector_id': sc.array(dims=['event'], values=det_ids, unit=None),
-                    'tof': sc.array(dims=['event'], values=tofs, unit='s')
-                }
-            )
-
-            # Reconstruct pixel positions and bin events if geometry data is available
-            if 'pixel_positions' in f:
-                print("Reading pixel_positions...")
-                pixel_positions = f['pixel_positions'][:]
-                num_pixels = len(pixel_positions)
-                
-                print(f"Binning into {num_pixels} detectors...")
-                # Bin events back into specific detectors
-                binned = da.bin(detector_id=sc.arange('detector_id', 0, num_pixels + 1, unit=None))
-                
-                print("Adding geometry metadata...")
-                binned.coords['position'] = sc.vectors(dims=['detector_id'], values=pixel_positions, unit='m')
-                
-                if 'sample_position' in f:
-                    binned.coords['sample_position'] = sc.vector(value=f['sample_position'][:], unit='m')
-                if 'source_position' in f:
-                    binned.coords['source_position'] = sc.vector(value=f['source_position'][:], unit='m')
-                    
-                print("Finished loading.")
-                return binned
-            else:
-                return da
-        else:
-            print("Loading standard Scipp HDF5 format...")
-            return sc.io.hdf5.load_hdf5(filename)
+    return sc.io.hdf5.load_hdf5(filename)
 
 
 def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], result: Dict[str, Any], args: Any, mcpl_metadata: Any = None, chunk_size: int = 1000000) -> None:
