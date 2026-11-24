@@ -429,13 +429,13 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             f_temp.create_dataset('tof', shape=(0,), maxshape=(None,), dtype=np.float64, chunks=(100_000,))
             f_temp.create_dataset('weight', shape=(0,), maxshape=(None,), dtype=np.float64, chunks=(100_000,))
 
+        # particle counter only in a single-process run (--no_parallel, one process); with several processes the parent
+        # reports the progress of the chunks (cluster.ChunkProgress)
+        show_progress = multiprocessing.parent_process() is None
         for id, particle in enumerate(particles):
-            if id % 200 == 0:
-                ident = getattr(multiprocessing.current_process(), '_identity', (1,))
-                if not ident or ident[0] == 1:
-                    print(f'{id:10}/{len(particles)}')
-                    sys.stdout.flush()
-                
+            if show_progress and id % 200 == 0:
+                print(f'{id:10}/{len(particles)}', flush=True)
+
             seed_particle_rng(random_seed, start_index + id)
             p, x, y, z, vx, vy, vz, wavelength, t, *polarization = particle
             alpha_i = np.rad2deg(np.arctan(-vz/vx))
@@ -638,6 +638,12 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
                                        initargs=(params_list,))
         futures = [executor.submit(_process_member_chunk_local, *task) for task in tasks]
         try:
+            from concurrent.futures import as_completed
+            from .cluster import ChunkProgress
+            progress = ChunkProgress(len(futures))
+            for f in as_completed(futures):
+                f.result()  # raises the exception of a failed chunk here
+                progress.chunk_done()
             results = [f.result() for f in futures]
         except BaseException as e:
             executor.shutdown(wait=True, cancel_futures=True)

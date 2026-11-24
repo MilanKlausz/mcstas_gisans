@@ -88,6 +88,32 @@ def _unpack(value: Any) -> Any:
     return value
 
 
+class ChunkProgress:
+    """
+    Progress of the chunks of a parallel simulation, printed by the parent process: at every 10 % of the chunks once the
+    simulation has run for more than min_seconds (short simulations, e.g. the evaluations of a fit, print nothing).
+    """
+
+    def __init__(self, total: int, min_seconds: float = 10.0, label: str = "Chunks"):
+        import time
+        self._time = time.time
+        self.total, self.min_seconds, self.label = total, min_seconds, label
+        self.done = 0
+        self.t0 = self._time()
+        self._next_step = 1
+
+    def chunk_done(self) -> None:
+        self.done += 1
+        elapsed = self._time() - self.t0
+        step = (10 * self.done) // max(1, self.total)
+        if step >= self._next_step:
+            self._next_step = step + 1
+            if elapsed > self.min_seconds:
+                eta = elapsed * (self.total - self.done) / self.done
+                print(f"{self.label} done: {self.done}/{self.total} ({100 * self.done / self.total:.0f}%), elapsed {elapsed:.0f} s, "
+                      f"ETA {eta:.0f} s", flush=True)
+
+
 _SHARED_CACHE: Dict[str, Any] = {}
 
 
@@ -199,9 +225,13 @@ class Coordinator:
         errors: List[str] = []
         t0 = time.time()
 
+        progress = ChunkProgress(len(tasks), label="Cluster: chunks")
+
         def finish(i, value):
             with self._lock:
-                results.setdefault(i, value)
+                if i not in results:
+                    results[i] = value
+                    progress.chunk_done()
 
         def fail(message):
             with self._lock:

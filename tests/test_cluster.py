@@ -286,3 +286,33 @@ def test_tof_event_output_on_several_nodes_is_refused_by_the_parser(capsys):
 def test_cluster_options_do_not_change_the_fit_settings():
     from mcstas_gisans.fit_restart import NON_RESULT_OPTIONS
     assert {'cluster_nodes', 'cluster_address_file', 'cluster_timeout'} <= NON_RESULT_OPTIONS
+
+
+def test_chunk_progress_prints_every_tenth_only_for_long_simulations(capsys):
+    """cluster.ChunkProgress (review E-07): the parent reports the chunks at every 10 %, but only after min_seconds."""
+    from mcstas_gisans.cluster import ChunkProgress
+    now = [0.0]
+    progress = ChunkProgress(40, min_seconds=10.0)
+    progress._time = lambda: now[0]
+    progress.t0 = 0.0
+    for k in range(40):
+        now[0] = 1.0 * (k + 1)  # 1 s per chunk: the first steps (4 s, 8 s) are below min_seconds
+        progress.chunk_done()
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert [line.split()[2] for line in lines] == [f"{n}/40" for n in (12, 16, 20, 24, 28, 32, 36, 40)]
+    assert lines[-1].startswith("Chunks done: 40/40 (100%), elapsed 40 s, ETA 0 s")
+    quick = ChunkProgress(5)
+    for _ in range(5):
+        quick.chunk_done()
+    assert capsys.readouterr().out == ""
+
+
+def test_only_a_single_process_run_prints_the_particle_counter(capfd):
+    """The particle counter of process_particles is printed by a single-process run, not by the parallel workers."""
+    from mcstas_gisans.run import process_particles_parallelly, simulate_in_this_process
+    particles, params = _particles_and_params(401)
+    simulate_in_this_process(particles, params)
+    assert "       200/401" in capfd.readouterr().out
+    process_particles_parallelly(particles, params, process_number=3)
+    import re
+    assert not re.search(r"^ +\d+/\d+$", capfd.readouterr().out, re.M), "parallel workers must not print particle counters"
