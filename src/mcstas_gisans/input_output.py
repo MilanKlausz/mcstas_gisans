@@ -7,7 +7,7 @@ import numpy as np
 import mcpl
 from typing import List, Tuple, Any, Dict
 
-from .particle_calculations import get_particle_converter
+from .particle_calculations import get_block_converter
 
 
 def print_tof_limits(tof_limits: List[float]) -> None:
@@ -61,14 +61,16 @@ def get_particles(filename: str, intensity_factor: float, tof_limits: List[float
     if filename.endswith('.mcpl') or filename.endswith('.mcpl.gz'):
         with mcpl.MCPLFile(filename) as myfile:
             # Determine how to convert properties based on particle type
-            convert_particle_properties, particle_type = get_particle_converter(myfile.opt_universalpdgcode)
-            
-            # Read and filter particles, applying limits and intensity scaling
-            particles = np.array([
-                convert_particle_properties(p, intensity_factor, use_polarization=use_polarization) 
-                for p in myfile.particles
-                if (p.weight > input_weight_limit and tof_limits[0] < p.time and p.time < tof_limits[1])
-            ])
+            convert_block, particle_type = get_block_converter(myfile.opt_universalpdgcode)
+
+            # Read and filter particles block by block (numpy arrays), applying limits and intensity scaling
+            selected = []
+            for block in myfile.particle_blocks:
+                weight, time = np.asarray(block.weight), np.asarray(block.time)
+                keep = (weight > input_weight_limit) & (tof_limits[0] < time) & (time < tof_limits[1])
+                if np.any(keep):
+                    selected.append(convert_block(block, intensity_factor, use_polarization)[keep])
+            particles = np.concatenate(selected) if selected else np.empty((0, 12 if use_polarization else 9))
             mcpl_metadata = {
                 'sourcename': myfile.sourcename,
                 'nparticles': myfile.nparticles,

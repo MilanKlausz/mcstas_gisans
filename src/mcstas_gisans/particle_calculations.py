@@ -77,6 +77,46 @@ def convert_photon_properties(particle, intensity_factor, use_polarization):
         result = result + (particle.polx, particle.poly, particle.polz)
     return result
 
+def _float64(values):
+    return np.asarray(values, dtype=np.float64)
+
+
+def _block_columns(block, intensity_factor, velocity, wavelength, use_polarization):
+    """Columns (p, x, y, z, vx, vy, vz, wavelength, t[, polx, poly, polz]) of an MCPL particle block, in the units of
+    convert_neutron_properties / convert_photon_properties."""
+    columns = [_float64(block.weight) * intensity_factor,
+               _float64(block.x) / 100, _float64(block.y) / 100, _float64(block.z) / 100,  # cm -> m
+               *velocity, wavelength, _float64(block.time) * 1e-3]  # ms -> s
+    if use_polarization:
+        columns += [_float64(block.polx), _float64(block.poly), _float64(block.polz)]
+    return np.column_stack(columns)
+
+
+def convert_neutron_block(block, intensity_factor, use_polarization):
+    """
+    convert_neutron_properties for a whole MCPL particle block (mcpl.MCPLFile.particle_blocks) at once: the same
+    values (the wavelength from the same 3-vector dot product as numpy.linalg.norm of one particle), array of shape
+    (particles, columns).
+    """
+    norm = np.sqrt(_float64(block.ekin) * 1e9 / VS2E)
+    velocity = [_float64(block.ux) * norm, _float64(block.uy) * norm, _float64(block.uz) * norm]
+    v = np.stack(velocity, axis=1)
+    speed = np.sqrt((v[:, None, :] @ v[:, :, None])[:, 0, 0])
+    return _block_columns(block, intensity_factor, velocity, V2L / speed, use_polarization)
+
+
+def convert_photon_block(block, intensity_factor, use_polarization):
+    """convert_photon_properties for a whole MCPL particle block (see convert_neutron_block)."""
+    velocity = [_float64(block.ux) * VPHOTON, _float64(block.uy) * VPHOTON, _float64(block.uz) * VPHOTON]
+    return _block_columns(block, intensity_factor, velocity, MEV2AA / _float64(block.ekin), use_polarization)
+
+
+def get_block_converter(particle_pdg_code):
+    """The block converter (convert_neutron_block or convert_photon_block) and the particle type of a PDG code."""
+    _, particle_type = get_particle_converter(particle_pdg_code)
+    return (convert_neutron_block if particle_type == 'neutron' else convert_photon_block), particle_type
+
+
 def get_particle_converter(particle_pdg_code):
     """
     Decide if particle is neutron or photon and return the correct particle
