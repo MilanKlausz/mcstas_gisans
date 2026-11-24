@@ -2,6 +2,7 @@ import argparse
 
 from .run_cli import create_argparser as create_run_parser
 from .nexus_reader import NXS_FORMATS
+from .cli_common import add_nxs_data_path_option, add_plot_range_options
 
 def _angle_range_factor(value):
     """--simulate_mask_angle_range_factor: 'auto' or a positive number."""
@@ -28,7 +29,7 @@ def create_fit_parser():
     scan_group.add_argument('--scan', action='append', nargs='+', required=False,
                             help='Parameter name followed by values to scan, e.g., --scan radius 10 12 15')
     scan_group.add_argument('--nxs', type=str, nargs='+', required=True, help='Path(s) to experimental NeXus file(s) to match. If multiple files are given (e.g. segmented measurements), their counts are summed; --experiment_time should then be the cumulative experiment time across all given files.')
-    scan_group.add_argument('--nxs_data_path', type=str, default=None, help='Explicit HDF5 path to the detector data inside the --nxs file(s), e.g. "entry0/data1/MultiDetector1_data". Overrides the default paths that are otherwise tried automatically.')
+    add_nxs_data_path_option(scan_group)
     scan_group.add_argument('--nxs_format', type=str, default='auto', choices=list(NXS_FORMATS), help="Format of the --nxs file(s). image: a 2D detector image [x, y] (e.g. D22, see --nxs_data_path). isis_sans2d: a raw ISIS SANS2D NeXus file with the TOF histograms of the rear tube detector (for --wavelength_slice). auto (default): raw SANS2D files are recognised by raw_data_1/beamline, every other file is read as an image.")
     scan_group.add_argument('--experiment_time', type=float, default=None, help='Measurement time in seconds: the simulated rates are scaled to expected counts over this time before comparison with the measured counts (required for scans and fits). If --nxs specifies multiple files, this should be their cumulative experiment time. If the NeXus file(s) report their own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
     scan_group.add_argument('--background', type=float, default=None, help='Fixed flat background [expected counts per detector pixel over --experiment_time] added to the simulated counts (default: 0). Cannot be combined with --fit_background.')
@@ -37,13 +38,11 @@ def create_fit_parser():
 
     scan_plot_group = parser.add_argument_group('Plotting options for scan results')
     scan_plot_group.add_argument('--png', action='store_true', help='Generate comparison PNG plot for each simulation configuration.')
-    scan_plot_group.add_argument('--y_plot_range', nargs=2, type=float, help='Plot y range.')
-    scan_plot_group.add_argument('--z_plot_range', nargs=2, type=float, help='Plot z range.')
+    add_plot_range_options(scan_plot_group)  # --y_plot_range, --z_plot_range, -m/--intensity_min
     scan_plot_group.add_argument('--q_min', type=float, default=0.0, help='Minimum Qz of the Qz band [1/nm] whose Qy profile (the counts of the unmasked pixels summed over the band, per Qy bin) is shown below the 2D maps of the comparison plots. If --q_min < --q_max, the profiles of the measurement and the simulation are also compared: the 1D losses (poisson_deviance_1d, reduced_chi2_1d, log_residual_1d) are reported with every evaluation, and --fit_objective 1d minimises them.')
     scan_plot_group.add_argument('--q_max', type=float, default=0.0, help='Maximum Qz of the Qz band [1/nm], see --q_min.')
     scan_plot_group.add_argument('--band_exit_angle', nargs=2, type=float, metavar=('LOW', 'HIGH'), default=None,
                                  help='The band of the 1D Qy profile (its losses, --fit_objective 1d and the 1D panel of the plots) defined by the exit angle instead of Qz (instead of --q_min/--q_max): the detector pixels whose exit angle alpha_f above the sample surface has LOW <= alpha_f - alpha <= HIGH [deg], i.e. relative to the specular exit angle alpha (--alpha). The exit angle of a pixel centre is that of the Q conversion (Qz = k (sin alpha_f + sin alpha), with the gravity correction) at the wavelength (--wavelength_selected; for TOF the centre of each --wavelength_slice), so the band follows the specular Qz = 2 k sin(alpha) from slice to slice, and every TOF bin of a slice uses the same pixels. The profile sums the counts of the pixels of the band that are in unmasked Q bins, per Qy bin. Example: one tube (8.1 mm at 12 m: 0.0387 deg) below to six tubes above the specular: --band_exit_angle -0.0387 0.232. Not for joint fits.')
-    scan_plot_group.add_argument('-m', '--intensity_min', default=None, help='Intensity minimum for the 2D q plot colorbar.')
     scan_plot_group.add_argument('--split_view', action='store_true', help='Comparison plots (--png, --gif): one 2D Q map with the measurement for Qy < 0 and the simulation for Qy > 0 (common colour scale) instead of two separate maps.')
 
 

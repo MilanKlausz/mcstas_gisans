@@ -44,3 +44,4 @@ Utilities
    mcstas_gisans.instrument_defaults
    mcstas_gisans.fit_monitor
    mcstas_gisans.plotting_utils
+   mcstas_gisans.cli_common

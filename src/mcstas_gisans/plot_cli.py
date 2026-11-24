@@ -2,6 +2,7 @@
 import argparse
 from .instrument_defaults import instrument_defaults
 from .nexus_reader import NXS_FORMATS
+from .cli_common import add_nxs_data_path_option, add_plot_range_options
 
 
 def create_argparser():
@@ -22,12 +23,10 @@ def create_argparser():
     plotParamGroup.add_argument('-d', '--dual_plot', default=False, action='store_true', help = 'Create a dual plot in a single figure.')
     plotParamGroup.add_argument('--multi2d', default=False, action='store_true', help = 'Create a figue with multiple subplots for 2D Q plots.')
     plotParamGroup.add_argument('--split_view', default=False, action='store_true', help = 'One 2D Q map of two datasets on a common colour scale: the first dataset for Qy < 0, the second for Qy > 0. The --nxs measurements come first, so with one --nxs file and one simulation the measurement is on the left and the simulation on the right.')
-    plotParamGroup.add_argument('-m', '--intensity_min', default=None, help = 'Intensity minimum for the 2D q plot colorbar.')
     plotParamGroup.add_argument('--individual_colorbars', default=False, action='store_true', help = 'Allow different individual colorbars for multiple 2D q plots.')
     plotParamGroup.add_argument('-q', '--q_min', default=0.09, type=float, help = 'Vertical component of the Q values of interest. Used as the minimum of the range if q_max is provided as well.')
     plotParamGroup.add_argument('--q_max', default=0.10, type=float, help = 'Maximum of the vertical component of the Q range of interest.')
-    plotParamGroup.add_argument('--y_plot_range', nargs=2, type=float, help = 'Plot y range.')
-    plotParamGroup.add_argument('--z_plot_range', nargs=2, type=float, help = 'Plot z range.')
+    add_plot_range_options(plotParamGroup)  # --y_plot_range, --z_plot_range, -m/--intensity_min
     plotParamGroup.add_argument('--plot_differences', default=0, type=int, help = 'With --overlay, plot a measure of the difference between the second and the first dataset (the first --nxs file, or the first simulation without --nxs): 0 - none, 1 - relative absolute difference, 2 - relative difference, 3 - normalised residuals')
 
     storedDataParamGroup = parser.add_argument_group('Stored data', 'Use stored data files for plotting or comparison.')
@@ -38,7 +37,7 @@ def create_argparser():
     storedDataParamGroup.add_argument('--background2', default=None, type=float, help='Joint figure (--nxs2): the Poisson background of the second simulation (default: --background).')
     storedDataParamGroup.add_argument('--experiment_time2', default=None, type=float, help='Joint figure (--nxs2): the experiment time of the second sample (default: --experiment_time).')
     storedDataParamGroup.add_argument('--nxs_label', nargs = '*', help = 'Label for Nexus input[s]. Must be used together with --nxs if a label is desired. If not provided, the label will be generated from the Nexus file name.')
-    storedDataParamGroup.add_argument('--nxs_data_path', type=str, default=None, help='Explicit HDF5 path to the detector data inside the --nxs file(s), e.g. "entry0/data1/MultiDetector1_data". Overrides the default paths that are otherwise tried automatically.')
+    add_nxs_data_path_option(storedDataParamGroup)
     storedDataParamGroup.add_argument('--overlay', action='store_true', help = 'Overlay stored data with simulated data.') #TODO isn't it more general than that?
     storedDataParamGroup.add_argument('--normalise_to_nxs', action='store_true', help = 'Normalise the total intensity of each simulated dataset to that of the (first) NeXus file.')
     storedDataParamGroup.add_argument('--sample_orientation', default=None, choices=[0,1,2], type=int, help = 'Orientation of the sample, by the direction of its surface normal (looking along the beam): 1 - horizontal sample, normal up (reflection goes up); 0 - vertical sample, normal pointing right (reflection goes right, towards lower raw detector x index); 2 - vertical sample, normal pointing left (reflection goes left, towards higher raw detector x index).')
