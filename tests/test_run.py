@@ -221,6 +221,31 @@ def test_parallel_tof_events_are_identical_to_sequential_with_same_seed():
     np.testing.assert_array_equal(par_events['weight'], seq_events['weight'])
 
 
+@pytest.mark.parametrize("instrument_argv", [["-i", "d22", "--wavelength_selected", "6.0"],
+                                             ["-i", "skadi", "--no_mcpl_filtering", "--no_t0_correction"]])
+def test_every_simulation_path_returns_the_same_result_form(instrument_argv):
+    """--no_parallel / one process (simulate_in_this_process) and several processes return the same simulation result
+    (run._merge_results): the same keys, 'temp_h5_paths' as a list for TOF instruments (review finding E-04)."""
+    from mcstas_gisans.run import process_particles_parallelly, simulate_in_this_process
+    particles, params = _prepare_run(COMMON_ARGV + instrument_argv)
+    particles = particles[:40]
+    results = [simulate_in_this_process(particles, params),
+               process_particles_parallelly(particles, params, process_number=1),
+               process_particles_parallelly(particles, params, process_number=3)]
+    keys = set(results[0])
+    assert 'temp_h5_path' not in keys
+    for result in results:
+        assert set(result) == keys
+        np.testing.assert_allclose(result['pixelHist'], results[0]['pixelHist'], rtol=1e-12, atol=0)
+    if params['instrument'].is_tof_instrument:
+        events = [_read_events(result['temp_h5_paths']) for result in results]  # also removes the files
+        assert len(events[0]) > 0
+        for e in events[1:]:
+            np.testing.assert_array_equal(e, events[0])
+    else:
+        assert 'temp_h5_paths' not in keys
+
+
 def _run_with_a_failing_worker(tmpdir, failure):
     """mg_run with 3 processes, the worker of the second batch failing ('raise' or 'kill'); the
     patched process_particles reaches the workers through fork. Returns the CompletedProcess."""

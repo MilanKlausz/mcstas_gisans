@@ -208,8 +208,7 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
 
     if inst.is_tof_instrument:
         final_h5 = savename if savename.endswith('.h5') else f"{savename}.h5"
-        temp_files = result.get('temp_h5_paths', [result.get('temp_h5_path')])
-        temp_files = [tf for tf in temp_files if tf]
+        temp_files = result['temp_h5_paths']  # a simulation result (run._merge_results), not a chunk result
 
         total_events = 0
         for tf in temp_files:

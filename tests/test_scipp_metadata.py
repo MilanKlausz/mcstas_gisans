@@ -180,7 +180,7 @@ def test_save_simulation_results_tof_metadata_and_variance():
             'sample': sample_mock
         }
 
-        result = {'temp_h5_path': temp_h5_path}
+        result = {'temp_h5_paths': [temp_h5_path]}  # a simulation result (run._merge_results)
 
         from argparse import Namespace
         args = Namespace()

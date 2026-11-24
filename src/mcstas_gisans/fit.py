@@ -18,7 +18,7 @@ from .run_cli import parse_args as parse_run_args
 from .input_output import get_particles
 from .preconditioning import precondition
 from .parameters import pack_parameters, set_outgoing_directions_from_sampling, build_instrument, angle_window_extent, angle_window_margin
-from .run import process_batch_parallelly, process_particles, process_particles_parallelly
+from .run import process_batch_parallelly, process_particles_parallelly, simulate_in_this_process
 from .hardware import get_available_cores
 from .nexus_reader import read_nexus_data, warn_if_duration_mismatch
 from .experiment_time import upscale_simple
@@ -1160,7 +1160,7 @@ def simulate_points(grid_points: List[Dict[str, Any]], args: Any, particles: Any
     """The simulations of several grid points at once (process_batch_parallelly), for run_simulation_evaluation(result=...)."""
     params_list = [simulation_params(grid_point, args, particle_type) for grid_point in grid_points]
     if args.no_parallel:
-        return [process_particles(particles, params) for params in params_list]
+        return [simulate_in_this_process(particles, params) for params in params_list]
     process_number = args.parallel_processes if args.parallel_processes else max(1, get_available_cores() - 1)
     return process_batch_parallelly(particles, params_list, process_number, getattr(args, 'chunks_per_process', 4))
 
@@ -1222,7 +1222,7 @@ def run_simulation_evaluation(
 
     if result is None:
         if args.no_parallel:
-            result = process_particles(particles, params)
+            result = simulate_in_this_process(particles, params)
         else:
             process_number = args.parallel_processes if args.parallel_processes else max(1, get_available_cores() - 1)
             result = process_particles_parallelly(particles, params, process_number, getattr(args, 'chunks_per_process', 4))

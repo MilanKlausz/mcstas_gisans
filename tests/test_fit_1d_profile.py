@@ -138,7 +138,7 @@ def _evaluation_case(monkeypatch):
     rate = 0.05 * np.exp(-((np.abs(y) - 0.03) / 0.01) ** 2) + 0.01   # counts per second (time 1000 s)
     weights_squared = (0.02 * rate) ** 2
     monkeypatch.setattr(fit, "pack_parameters", lambda args, particle_type: {'instrument': _FakeInstrument(y_edges, z_edges)})
-    monkeypatch.setattr(fit, "process_particles", lambda particles, params: {
+    monkeypatch.setattr(fit, "simulate_in_this_process", lambda particles, params: {
         'pixelHist': rate, 'pixelHistWeightsSquared': weights_squared})
     counts = RNG.poisson(1000 * rate * 1.2 + 4.0).astype(float)     # a 20% too weak model, background 4
     counts[:, :3] = np.nan                                            # masked
@@ -148,7 +148,7 @@ def _evaluation_case(monkeypatch):
 
 def _simulated_profile(monkeypatch, counts, z_edges):
     """The profile of the fake simulation's expected counts (without background) and MC error."""
-    result = fit.process_particles(None, None)
+    result = fit.simulate_in_this_process(None, None)
     return fit.qz_band_profile(counts, 1000 * result['pixelHist'], 1000 * np.sqrt(result['pixelHistWeightsSquared']),
                                z_edges, 0.15, 0.17)
 

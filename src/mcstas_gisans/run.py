@@ -573,6 +573,15 @@ def _process_member_chunk(particles: Any, params_list: List[Dict[str, Any]], sta
     return process_particles(particles, params_list[member], start_index)
 
 
+def simulate_in_this_process(particles: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    All particles in this process (--no_parallel, or one process), returned as a simulation result: the same form as
+    process_particles_parallelly / process_batch_parallelly (_merge_results of the single chunk), not the chunk result
+    of process_particles.
+    """
+    return _merge_results([process_particles(particles, params)], params)
+
+
 def process_particles_parallelly(particles: Any, params: Dict[str, Any], process_number: int,
                                  chunks_per_process: int = 4) -> Dict[str, Any]:
     """
@@ -588,11 +597,7 @@ def process_particles_parallelly(particles: Any, params: Dict[str, Any], process
         process_number = max(1, min(int(process_number), len(particles)))
         print(f"Number of parallel processes: {process_number} (number of physical CPU cores: {get_available_cores()})")
         if process_number == 1:
-            result = process_particles(particles, params)
-            if params['instrument'].is_tof_instrument:
-                temp_h5_path = result.pop('temp_h5_path')
-                result['temp_h5_paths'] = [temp_h5_path] if temp_h5_path else []
-            return result
+            return simulate_in_this_process(particles, params)
     return process_batch_parallelly(particles, [params], process_number, chunks_per_process)[0]
 
 
@@ -649,7 +654,13 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
 
 
 def _merge_results(results: List[Dict[str, Any]], params: Dict[str, Any]) -> Dict[str, Any]:
-    """Sum the results of the chunks of process_particles_parallelly (in chunk order)."""
+    """
+    Sum the chunk results of process_particles (in chunk order) into a simulation result, the one form that leaves the
+    simulation (mg_run, mg_fit): 'pixelHist', 'pixelHistWeightsSquared' (zeros for TOF instruments), 'directions',
+    'directions_skipped', with --wavelength_slice 'tofHist' and 'tofHistWeightsSquared', and for TOF instruments
+    'temp_h5_paths' (list of the temporary event files, empty in histogram mode). A chunk result has 'temp_h5_path'
+    (one file or None) instead.
+    """
     is_tof = params['instrument'].is_tof_instrument
     pixel_hist = np.zeros((params['instrument'].detector.pixels_x_nexus, params['instrument'].detector.pixels_y_nexus))
     pixel_hist_weights_squared = np.zeros((params['instrument'].detector.pixels_x_nexus, params['instrument'].detector.pixels_y_nexus))
@@ -707,9 +718,7 @@ def main() -> None:
     setup_from_args(args)  # --cluster_nodes > 1: wait for the worker nodes
 
     if args.no_parallel:
-        result = process_particles(particles, params)
-        if params['instrument'].is_tof_instrument:
-            result['temp_h5_paths'] = [result.pop('temp_h5_path')]
+        result = simulate_in_this_process(particles, params)
     else:
         process_number = args.parallel_processes if args.parallel_processes else max(1, get_available_cores() - 1)
         result = process_particles_parallelly(particles, params, process_number, getattr(args, 'chunks_per_process', 4))
