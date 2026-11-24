@@ -227,7 +227,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   existing options; a new per-sample option now loads the particles again by default).
 - TOF event output: the time of flight is kept in double precision in the workers' temporary files (it was rounded to
   single precision, up to 4 ns at a 100 ms frame).
-- MCPL input is read block by block with numpy: the same particles, about 30x faster (1.4 million particles in 0.2 s).
+- MCPL input is read block by block with numpy, about 30x faster (1.4 million particles in 0.2 s), in double precision
+  and with the same values for every numpy and BLAS build (with numpy 2 the earlier reader kept the single-precision
+  MCPL fields in single precision; the wavelengths may differ from earlier runs in the last bit).
+- Python 3.12 is supported (`requires-python` < 3.13; tested with BornAgain 23.0 and 24.1 wheels built for it: the
+  test suite and D22, SANS2D, CSNS VSANS and SKADI simulations identical to Python 3.11).
 - `mg_plot`, TOF event data: `--y_plot_range`/`--z_plot_range` only set the axis
   limits; they no longer set the range of the Q bins (zoomed plots had bins
   narrower than one pixel at short wavelengths, i.e. combs of empty bins). Pixel
