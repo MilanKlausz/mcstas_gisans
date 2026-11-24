@@ -50,3 +50,9 @@ mg_fit = "mcstas_gisans.fit:main"
 mg_cluster_worker = "mcstas_gisans.cluster:worker_main"
 
 
+
+[tool.pytest.ini_options]
+# only the test suite: the repository root may hold local scratch folders (tmp/, examples, docs) with scripts
+# named test_*.py or *_test.py that are not tests of the package
+testpaths = ["tests"]
+norecursedirs = ["tmp", "doc", "examples", "data", "resources", ".*", "*_local*", "build", "dist"]
