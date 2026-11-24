@@ -259,6 +259,15 @@ def _remove_fit_files(output_dir: str) -> None:
             print(f"  removed {path}")
 
 
+def _remove_leftover_temporary_files(output_dir: str) -> None:
+    """Temporary files of the atomic writes (<file>.<pid>.tmp) that a killed run left behind."""
+    import glob
+    for name in (STATE_FILE, SUMMARY_FILE, CACHE_FILE):
+        for path in glob.glob(os.path.join(output_dir, f"{glob.escape(name)}.*tmp")):
+            os.remove(path)
+            print(f"  removed the leftover temporary file {path}")
+
+
 def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
     """
     Decide what to do with --output_dir and print the decision: start a new fit, continue an unfinished one with
@@ -268,6 +277,7 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
     """
     output_dir = args.output_dir
     os.makedirs(output_dir, exist_ok=True)
+    _remove_leftover_temporary_files(output_dir)
     state_path = os.path.join(output_dir, STATE_FILE)
     summary_path = os.path.join(output_dir, SUMMARY_FILE)
     print(f"\n========== Output directory: {output_dir} ==========")

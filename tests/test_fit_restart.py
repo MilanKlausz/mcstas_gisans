@@ -345,3 +345,38 @@ def test_sigterm_in_a_worker_process_only_exits(monkeypatch, tmp_path):
     installed[signal.SIGTERM](signal.SIGTERM, None)
     assert exits == [128 + signal.SIGTERM]
     assert _state(tmp_path)['status'] == 'running'                # untouched
+
+
+def test_summary_csv_is_replaced_atomically(tmp_path, monkeypatch):
+    """fit_summary.csv is written to a temporary file and renamed (review D-04): a kill while writing leaves the
+    previous complete table, and no temporary file stays behind."""
+    fit.save_summary_csv([{'a': 1, 'loss': 0.5}], str(tmp_path), "fit_summary.csv")
+    first = (tmp_path / "fit_summary.csv").read_text()
+
+    def killed_rename(src, dst):
+        raise KeyboardInterrupt("killed while writing")
+    monkeypatch.setattr(fit.os, "replace", killed_rename)
+    with pytest.raises(KeyboardInterrupt):
+        fit.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
+    assert (tmp_path / "fit_summary.csv").read_text() == first
+    monkeypatch.undo()
+    fit.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
+    assert len((tmp_path / "fit_summary.csv").read_text().splitlines()) == 3
+    leftovers = [p.name for p in tmp_path.iterdir() if p.name.endswith('.tmp')]
+    assert len(leftovers) <= 1  # only the one of the simulated kill (a real kill leaves at most that one)
+
+
+def test_leftover_temporary_files_of_a_killed_run_are_removed(monkeypatch, tmp_path):
+    _mock(monkeypatch, [], stop_after=5)
+    with pytest.raises(_Stop):
+        _run(_args(tmp_path))
+    leftovers = [tmp_path / "fit_summary.csv.12345.tmp", tmp_path / "fit_state.json.12345.tmp",
+                 tmp_path / "fit_evaluations.jsonl.tmp"]
+    for path in leftovers:
+        path.write_text("partial")
+    (tmp_path / "other.tmp").write_text("not ours")
+    _mock(monkeypatch, [])
+    _run(_args(tmp_path))
+    assert not any(path.exists() for path in leftovers)
+    assert (tmp_path / "other.tmp").exists()
+    assert _state(tmp_path)['status'] == 'finished'

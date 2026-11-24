@@ -1553,11 +1553,16 @@ def save_summary_csv(records: List[Dict[str, Any]], output_dir: str, filename: s
     os.makedirs(output_dir, exist_ok=True)
     summary_path = os.path.join(output_dir, filename)
     fieldnames = list(dict.fromkeys(key for r in records for key in r))  # all columns (continued fits: earlier records first)
-    with open(summary_path, mode='w', newline='') as f:
+    # written to a temporary file and renamed: a fit killed while writing leaves the previous complete file, never a
+    # truncated one (the fit's own record, fit_evaluations.jsonl, is appended and synced per evaluation; this table is
+    # the readable view of it, rewritten after every evaluation so that a running fit can be followed)
+    tmp_path = f"{summary_path}.{os.getpid()}.tmp"
+    with open(tmp_path, mode='w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         for r in records:
             writer.writerow(r)
+    os.replace(tmp_path, summary_path)
 
 def save_and_print_summary(
     records: List[Dict[str, Any]],

@@ -583,7 +583,10 @@ In ``--output_dir`` (default ``scan_results``):
   ``failed`` or ``finished``, one entry per run of the fit with host, slurm job
   and the numbers of retraced and new evaluations, and the result) and
   ``fit_evaluations.jsonl`` (every evaluation with the exact parameter vector of
-  the optimiser), used to continue the fit (section 5.2).
+  the optimiser), used to continue the fit (section 5.2). ``fit_evaluations.jsonl``
+  is the fit's own record (appended and synced after every evaluation);
+  ``fit_summary.csv`` is its readable table, replaced as a whole after every
+  evaluation, so that a fit killed at any moment leaves both complete.
 - With ``--png``: a comparison plot of the measurement and the simulation for
   every evaluation (``fit_eval_<n>_<parameters>.png`` in fits,
   ``sim_<parameters>.png`` in scans). ``--gif`` turns the fit plots into an
