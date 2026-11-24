@@ -13,6 +13,8 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- Documentation: running McStas in parts (seeds, intensity of merged MCPL files), comparing direct-beam widths, Apple
+  silicon notes for building BornAgain wheels (INSTALL.md), a quick start in the README.
 - Processing on **several cluster nodes** (`mg_run` / `mg_fit --cluster_nodes N --cluster_address_file F`, new command
   `mg_cluster_worker`, module `mcstas_gisans.cluster`): the neutrons of every simulation are split into chunks that
   the processes of all nodes of a job pull as they become free (TCP between the nodes, authenticated with a random
@@ -208,6 +210,24 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `mg_plot --wavelength_slice` (TOF events): the default Q bins are the Q edges of the detector pixels at the centre
+  wavelength of the slice, the grid of the slice in `mg_fit`, the same for a measurement and a simulation (before:
+  the number of pixel bins over the Q extent of each dataset's own events). Events outside the grid are not shown,
+  as in `mg_fit` (SANS2D run 60998: 7% of a 2-3 Å slice, 0.1% of 6.5-7.5 Å). The grid used is printed.
+- Parallel runs: the progress is printed by the main process as chunks done, elapsed time and ETA (at every 10 %
+  once a simulation takes more than 10 s), instead of particle counters from the first worker process of each node.
+  Single-process runs keep the particle counter.
+- `mg_fit`: a measured image whose shape is the transposed shape of the simulated one is an error instead of being
+  transposed silently (a wrong orientation, undetectable for square detectors).
+- `mg_fit`, continuation of a fit: cached parameter vectors are recognised within a relative 1e-12 (a fit continued on
+  another machine keeps its cache), and the CPU architecture is stored in `fit_state.json` and compared like the scipy
+  and numpy versions.
+- `mg_fit`, joint fits: sample 2 uses the particles of sample 1 only if its options differ from sample 1 in
+  `--nxs2`, `--sample_arguments2`, `--experiment_time2`, `--background2` alone (the same decisions as before for the
+  existing options; a new per-sample option now loads the particles again by default).
+- TOF event output: the time of flight is kept in double precision in the workers' temporary files (it was rounded to
+  single precision, up to 4 ns at a 100 ms frame).
+- MCPL input is read block by block with numpy: the same particles, about 30x faster (1.4 million particles in 0.2 s).
 - `mg_plot`, TOF event data: `--y_plot_range`/`--z_plot_range` only set the axis
   limits; they no longer set the range of the Q bins (zoomed plots had bins
   narrower than one pixel at short wavelengths, i.e. combs of empty bins). Pixel
@@ -299,6 +319,8 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   template, cluster); TOF figures use a SAGA simulation.
 
 ### Removed
+- `load_scipp_file`: the branch for a "custom TOF event format" (top-level `detector_id`/`tof`/`weight`), which no
+  version of `mg_run` wrote.
 - `mg_run`: `--raw_output`, `--quick_plot`, `--bins`, `--x_range`,
   `--y_range`, `--z_range` (the output is a detector image; binning and ranges
   are chosen when plotting).
@@ -309,6 +331,13 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   different `depthsensitivitysample` sample is removed).
 
 ### Fixed
+- `mg_cluster_worker` stopped at once with `ConnectionRefusedError` when the address file was left by an earlier
+  (killed) run; it now waits for the coordinator of the new run until `--wait_timeout`.
+- `mg_run` with a TOF instrument (event output) and `--cluster_nodes` > 1 is refused when the options are parsed,
+  not after the worker nodes have connected.
+- `fit_summary.csv` is replaced atomically after every evaluation (a fit killed while writing it could leave a
+  truncated table); leftover temporary files of a killed fit are removed at the next start.
+- `pytest` from the repository root no longer collects scripts from local scratch folders (`testpaths`).
 - `mg_plot --overlay --plot_differences`: the legend of the difference axis
   no longer covers the legend of the profiles.
 - `mg_plot --dual_plot` cut off the axis labels of the tall figure.
