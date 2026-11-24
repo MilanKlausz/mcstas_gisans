@@ -101,13 +101,25 @@ def _write_json_atomic(path: str, data: Dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+# Relative tolerance with which a requested parameter vector is recognised as the cached one. The optimisers are
+# deterministic, so on the same machine the vectors are identical; the tolerance only absorbs last-bit differences of
+# another CPU architecture or BLAS (a fit continued on another machine), far below any physical parameter change.
+REPLAY_RTOL = 1e-12
+
+
+def same_point(cached: Any, x: Any) -> bool:
+    """Whether the requested parameter vector x is the cached one (within REPLAY_RTOL, elementwise)."""
+    x = [float(v) for v in x]
+    return len(cached) == len(x) and all(abs(a - b) <= REPLAY_RTOL * max(abs(a), abs(b)) for a, b in zip(cached, x))
+
+
 class EvaluationCache:
     """
     The evaluations of a fit in the order made (fit_evaluations.jsonl), answered again in that order.
 
     next_cached() returns the cached evaluation for a request if it is the next one of the cached sequence (same
-    phase, exactly the same parameter vector); the first request that differs ends the replay, and the file is cut
-    to the replayed part, so that it always describes one optimisation path.
+    phase, the same parameter vector within REPLAY_RTOL); the first request that differs ends the replay, and the file
+    is cut to the replayed part, so that it always describes one optimisation path.
     """
 
     def __init__(self, path: str, entries: Optional[List[Dict[str, Any]]] = None):
@@ -139,7 +151,7 @@ class EvaluationCache:
         if self.position >= len(self.entries):
             return None
         entry = self.entries[self.position]
-        if entry['phase'] == phase and entry['x'] == [float(v) for v in x]:
+        if entry['phase'] == phase and same_point(entry['x'], x):
             self.position += 1
             return entry
         self.diverged = True
@@ -308,15 +320,17 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
         cache = EvaluationCache(os.path.join(output_dir, CACHE_FILE))
         open(cache.path, 'w').close()
         state = {'created': _now(), 'settings': settings, 'segments': [],
-                 'environment': {'python': platform.python_version(), 'numpy': np.__version__, 'scipy': _scipy_version()}}
+                 'environment': _environment()}
         print("Starting a new fit")
     else:
         cache = EvaluationCache.load(os.path.join(output_dir, CACHE_FILE))
         state = previous
-        env = state.get('environment', {})
-        if env.get('scipy') != _scipy_version() or env.get('numpy') != np.__version__:
-            print(f"WARNING: the fit was started with scipy {env.get('scipy')}, numpy {env.get('numpy')}; now scipy {_scipy_version()}, "
-                  f"numpy {np.__version__}: the optimiser may not retrace its path (the evaluations are then simulated again)")
+        env, now = state.get('environment', {}), _environment()
+        changed = [key for key in ('scipy', 'numpy', 'machine') if key in env and env[key] != now[key]]
+        if changed:
+            print("WARNING: the fit was started with " + ", ".join(f"{key} {env[key]}" for key in changed) + "; now "
+                  + ", ".join(f"{key} {now[key]}" for key in changed) + ": the optimiser may not retrace its path (the "
+                  "evaluations are then simulated again from the point where it differs)")
         print(f"CONTINUING the unfinished fit: {len(cache.entries)} cached evaluations will be retraced without simulation, "
               f"then the fit goes on with new evaluations")
     state['status'] = 'running'
@@ -328,6 +342,12 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
     print(f"Fit files: {os.path.join(output_dir, SUMMARY_FILE)}, {cache.path}, {state_path}")
     print("=" * 60)
     return run
+
+
+def _environment() -> Dict[str, str]:
+    """The software and CPU architecture that can change the optimiser's path (stored in fit_state.json)."""
+    return {'python': platform.python_version(), 'numpy': np.__version__, 'scipy': _scipy_version(),
+            'machine': platform.machine()}
 
 
 def _scipy_version() -> str:

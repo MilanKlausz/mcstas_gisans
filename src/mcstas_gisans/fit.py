@@ -1945,7 +1945,7 @@ def run_automated_fit(
         for x in points:
             if position < len(entries):
                 entry = entries[position]
-                if entry['phase'] == phase[0] and entry['x'] == [float(v) for v in x]:
+                if entry['phase'] == phase[0] and fit_restart.same_point(entry['x'], x):
                     position += 1
                     continue
                 position = len(entries)  # the replay ends here (next_cached discards the rest)

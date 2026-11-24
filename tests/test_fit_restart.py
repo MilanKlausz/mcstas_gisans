@@ -276,6 +276,42 @@ def test_diverging_path_drops_the_rest_of_the_cache(monkeypatch, tmp_path, capsy
     assert state['status'] == 'finished' and state['segments'][-1]['cached_evaluations'] == 10
 
 
+def test_last_bit_differences_of_another_machine_still_replay_the_cache(monkeypatch, tmp_path, capsys):
+    """A continued fit on another CPU/BLAS may get parameter vectors that differ in the last bits: they are recognised
+    (fit_restart.REPLAY_RTOL) and the fit retraces its path instead of simulating everything again (review D-06); the
+    change of machine is reported."""
+    reference = []
+    _mock(monkeypatch, reference)
+    _run(_args(tmp_path / "reference"))
+    _mock(monkeypatch, [], stop_after=20)
+    with pytest.raises(_Stop):
+        _run(_args(tmp_path / "fit"))
+    cache = tmp_path / "fit" / fit_restart.CACHE_FILE
+    entries = [json.loads(line) for line in cache.read_text().splitlines()]
+    for entry in entries:
+        entry['x'] = [v * (1 + 3e-16) for v in entry['x']]   # the last bits differ
+    cache.write_text("".join(json.dumps(e) + "\n" for e in entries))
+    state = _state(tmp_path / "fit")
+    state['environment']['machine'] = 'x86_64' if state['environment']['machine'] != 'x86_64' else 'arm64'
+    (tmp_path / "fit" / fit_restart.STATE_FILE).write_text(json.dumps(state))
+    capsys.readouterr()
+    second = []
+    _mock(monkeypatch, second)
+    _run(_args(tmp_path / "fit"))
+    out = capsys.readouterr().out
+    assert "WARNING: the fit was started with machine" in out
+    assert "its path differs" not in out
+    assert len(second) == len(reference) - 20
+    assert _state(tmp_path / "fit")['segments'][-1]['cached_evaluations'] == 20
+
+
+def test_same_point_tolerance():
+    assert fit_restart.same_point([1.0, -2e-6, 0.0], np.array([1.0 + 1e-15, -2e-6 * (1 - 1e-15), 0.0]))
+    assert not fit_restart.same_point([1.0, 2.0], [1.0, 2.0 + 1e-9])
+    assert not fit_restart.same_point([0.0], [1e-300])
+    assert not fit_restart.same_point([1.0, 2.0], [1.0])
+
+
 @pytest.mark.parametrize("polish", [None, "nelder-mead"])
 def test_fit_that_ran_out_of_evaluations_continues_with_a_larger_budget(monkeypatch, tmp_path, polish):
     reference = []
