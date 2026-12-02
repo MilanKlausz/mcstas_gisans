@@ -77,7 +77,9 @@ e.g.:
 the 0.29 m matches the 300 mm sideways detector translation recorded in that measurement).
 
 Keep this ``[X, Y]`` value — it is reused, unchanged, in steps 3 and 4 below as
-``--instrument_detector_centre_offset X Y``. With it, the measured direct beam
+``--instrument_detector_centre_offset X Y``. With ``--json centre.json`` the tool also writes it to a file with the
+settings and input files it came from; ``--instrument_detector_centre_offset centre.json`` then uses exactly these
+numbers, and the file tells later where they came from. With it, the measured direct beam
 is exactly at Q = 0 and a simulated direct beam lands on the measured one (see
 :ref:`q_convention` in :doc:`technical_details`). The centroid is computed
 in a rectangle around the beam, so that scattered background elsewhere on the

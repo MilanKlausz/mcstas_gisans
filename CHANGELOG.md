@@ -13,6 +13,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_beam_centre_correction --json FILE`: writes the detector centre offset with the settings and input files used
+  (and the measured incident angle with `--sample_nxs`); `mg_run`, `mg_fit` and `mg_plot` accept
+  `--instrument_detector_centre_offset FILE.json` instead of the two numbers.
 - Tests: a `slow` marker (skipped by default, `pytest -m slow`) and an end-to-end differential-evolution fit with a
   real sample whose continuation must equal the uninterrupted fit.
 - `mg_plot -f FILE --info`: prints the metadata of simulation files (instrument, sample with its arguments, MCPL

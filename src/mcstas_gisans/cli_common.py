@@ -50,3 +50,41 @@ def q_bin_edges(bins):
     """The edges of --qy_bins/--qz_bins (START, STOP, NBINS) [1/nm], or None."""
     import numpy as np
     return None if not bins else np.linspace(bins[0], bins[1], int(bins[2]) + 1)
+
+
+def read_detector_centre_json(path: str):
+    """The detector centre offset [x, y] [m] of a JSON file written by mg_beam_centre_correction --json."""
+    import json
+    with open(path) as f:
+        content = json.load(f)
+    offset = content.get('detector_centre_offset')
+    if not (isinstance(offset, list) and len(offset) == 2):
+        raise ValueError(f"{path} has no 'detector_centre_offset': [x, y] (written by mg_beam_centre_correction --json).")
+    return [float(offset[0]), float(offset[1])]
+
+
+import argparse as _argparse
+
+
+class DetectorCentreOffsetAction(_argparse.Action):
+    """--instrument_detector_centre_offset X Y, or a JSON file of mg_beam_centre_correction --json (review H-06): the
+    option then holds the offset read from the file."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        if len(values) == 1 and str(values[0]).endswith('.json'):
+            try:
+                offset = read_detector_centre_json(values[0])
+            except (OSError, ValueError) as error:
+                parser.error(f"{option_string}: {error}")
+        elif len(values) == 2:
+            try:
+                offset = [float(v) for v in values]
+            except ValueError:
+                parser.error(f"{option_string} needs two numbers X Y [m] or a .json file of mg_beam_centre_correction --json.")
+        else:
+            parser.error(f"{option_string} needs two numbers X Y [m] or a .json file of mg_beam_centre_correction --json.")
+        setattr(namespace, self.dest, offset)
+
+
+DETECTOR_CENTRE_JSON_HELP = (" Instead of X Y, the JSON file written by mg_beam_centre_correction --json can be given (its "
+                             "detector_centre_offset is used).")

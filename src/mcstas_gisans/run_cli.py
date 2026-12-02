@@ -2,6 +2,7 @@
 Create and run argparse command line interface for the run script
 """
 import argparse
+from .cli_common import DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
 from typing import List
 
 from .instrument_defaults import instrument_defaults, required_keys_for_wfm, set_instrument_parameters
@@ -97,7 +98,7 @@ def create_argparser() -> argparse.ArgumentParser:
     instrumentGroup.add_argument('--instrument_nominal_source_sample_distance', type=float, help='Override nominal source to sample distance. [m]')
     instrumentGroup.add_argument('--instrument_sample_detector_distance', type=float, help='Override sample to detector distance. [m]')
     instrumentGroup.add_argument('--instrument_detector_size', nargs=2, type=float, help='Override detector dimensions [size_x, size_y] in meters.')
-    instrumentGroup.add_argument('--instrument_detector_centre_offset', nargs=2, type=float, help='Detector centre position [offset_x, offset_y] in metres relative to the undeflected nominal beam axis through the sample (NeXus frame: x horizontal, y up). A property of the detector position only (independent of sample orientation and wavelength); determine it with mg_beam_centre_correction.')
+    instrumentGroup.add_argument('--instrument_detector_centre_offset', nargs='+', metavar=('X', 'Y'), action=DetectorCentreOffsetAction, help='Detector centre position [offset_x, offset_y] in metres relative to the undeflected nominal beam axis through the sample (NeXus frame: x horizontal, y up). A property of the detector position only (independent of sample orientation and wavelength); determine it with mg_beam_centre_correction.' + DETECTOR_CENTRE_JSON_HELP)
     instrumentGroup.add_argument('--instrument_detector_pixels', nargs=2, type=int, help='Override detector pixel counts [pixels_x, pixels_y].')
     instrumentGroup.add_argument('--instrument_detector_resolution', nargs=2, type=float, help='Override detector resolution FWHM [res_x, res_y] in meters.')
     instrumentGroup.add_argument('--instrument_tof_instrument', type=str.lower, choices=['true', 'false'], help='Override whether the instrument is a Time-of-Flight (TOF) instrument.')

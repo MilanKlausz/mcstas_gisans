@@ -222,3 +222,34 @@ def test_direct_beam_profile_figure_with_detector_resolutions(tmp_path):
     rms = {k: v['rms'] for k, v in widths.items()}
     assert rms[labels[1]][1] > rms[labels[0]][1]                                       # wider along y
     assert rms[labels[1]][0] == pytest.approx(rms[labels[0]][0], rel=0.05)             # unchanged along x
+
+
+def test_json_output_is_accepted_as_the_detector_centre_offset(tmp_path, capsys):
+    """Review H-06: mg_beam_centre_correction --json writes the offset with its settings; mg_run (and mg_fit, mg_plot)
+    accept the file instead of the two numbers, with exactly the same values."""
+    import json
+    import sys
+    from mcstas_gisans import beam_centre_correction
+    from mcstas_gisans.run_cli import create_argparser, parse_args
+    path = str(tmp_path / 'centre.json')
+    argv = sys.argv
+    try:
+        sys.argv = ['mg_beam_centre_correction', 'data/paper/d22_measurement/073162.nxs', '--sample_orientation', '2',
+                    '--json', path]
+        beam_centre_correction.main()
+        content = json.load(open(path))
+        assert content['unit'] == 'm' and content['direct_beam_file'].endswith('073162.nxs')
+        assert content['sample_orientation'] == 2 and content['wavelength_angstrom'] == 6.0
+        offset = content['detector_centre_offset']
+        assert f"[{offset[0]:.6f}, {offset[1]:.6f}]" in capsys.readouterr().out
+        base = ['mg_run', 'x.mcpl', '-i', 'd22', '--wavelength_selected', '6']
+        sys.argv = base + ['--instrument_detector_centre_offset', path]
+        from_file = parse_args(create_argparser()).instrument_detector_centre_offset
+        sys.argv = base + ['--instrument_detector_centre_offset', repr(offset[0]), repr(offset[1])]
+        from_numbers = parse_args(create_argparser()).instrument_detector_centre_offset
+        assert from_file == from_numbers == offset
+        sys.argv = base + ['--instrument_detector_centre_offset', '0.1']
+        with pytest.raises(SystemExit):
+            parse_args(create_argparser())
+    finally:
+        sys.argv = argv

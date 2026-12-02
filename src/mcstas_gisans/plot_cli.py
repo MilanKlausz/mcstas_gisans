@@ -2,7 +2,7 @@
 import argparse
 from .instrument_defaults import instrument_defaults
 from .nexus_reader import NXS_FORMATS
-from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_bins_options, check_q_bins_options
+from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_bins_options, check_q_bins_options, DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
 
 
 def create_argparser():
@@ -50,7 +50,7 @@ def create_argparser():
     instrumentGroup.add_argument('--instrument_nominal_source_sample_distance', type=float, help='Override nominal source to sample distance. [m]')
     instrumentGroup.add_argument('--instrument_sample_detector_distance', type=float, help='Override sample to detector distance. [m]')
     instrumentGroup.add_argument('--instrument_detector_size', nargs=2, type=float, help='Override detector dimensions [size_x, size_y] in meters.')
-    instrumentGroup.add_argument('--instrument_detector_centre_offset', nargs=2, type=float, help='Detector centre position [offset_x, offset_y] in metres relative to the undeflected nominal beam axis through the sample (NeXus frame: x horizontal, y up). A property of the detector position only (independent of sample orientation and wavelength); determine it with mg_beam_centre_correction.')
+    instrumentGroup.add_argument('--instrument_detector_centre_offset', nargs='+', metavar=('X', 'Y'), action=DetectorCentreOffsetAction, help='Detector centre position [offset_x, offset_y] in metres relative to the undeflected nominal beam axis through the sample (NeXus frame: x horizontal, y up). A property of the detector position only (independent of sample orientation and wavelength); determine it with mg_beam_centre_correction.' + DETECTOR_CENTRE_JSON_HELP)
     instrumentGroup.add_argument('--instrument_detector_pixels', nargs=2, type=int, help='Override detector pixel counts [pixels_x, pixels_y].')
     instrumentGroup.add_argument('--instrument_detector_resolution', nargs=2, type=float, help='Override detector resolution FWHM [res_x, res_y] in meters.')
     instrumentGroup.add_argument('--instrument_tof_instrument', type=str.lower, choices=['true', 'false'], help='Override whether the instrument is a Time-of-Flight (TOF) instrument.')
@@ -66,7 +66,7 @@ def create_argparser():
     nxsInstrumentGroup.add_argument('--nxs_instrument_nominal_source_sample_distance', type=float, help='Override NeXus nominal source to sample distance. [m]')
     nxsInstrumentGroup.add_argument('--nxs_instrument_sample_detector_distance', type=float, help='Override NeXus sample to detector distance. [m]')
     nxsInstrumentGroup.add_argument('--nxs_instrument_detector_size', nargs=2, type=float, help='Override NeXus detector dimensions [size_x, size_y] in meters.')
-    nxsInstrumentGroup.add_argument('--nxs_instrument_detector_centre_offset', nargs=2, type=float, help='Override NeXus detector centre offset [offset_x, offset_y] in meters.')
+    nxsInstrumentGroup.add_argument('--nxs_instrument_detector_centre_offset', nargs='+', metavar=('X', 'Y'), action=DetectorCentreOffsetAction, help='Override NeXus detector centre offset [offset_x, offset_y] in meters.' + DETECTOR_CENTRE_JSON_HELP)
     nxsInstrumentGroup.add_argument('--nxs_instrument_detector_pixels', nargs=2, type=int, help='Override NeXus detector pixel counts [pixels_x, pixels_y].')
     nxsInstrumentGroup.add_argument('--nxs_instrument_detector_resolution', nargs=2, type=float, help='Override NeXus detector resolution FWHM [res_x, res_y] in meters.')
     nxsInstrumentGroup.add_argument('--nxs_instrument_tof_instrument', type=str.lower, choices=['true', 'false'], help='Override whether the NeXus instrument is a Time-of-Flight (TOF) instrument.')

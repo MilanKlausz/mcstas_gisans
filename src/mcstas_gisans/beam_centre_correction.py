@@ -13,6 +13,9 @@ the measured direct beam exactly at Q = 0.
 
 import sys
 import copy
+import os
+import json
+import datetime
 import numpy as np
 
 from .nexus_reader import read_nexus_raw
@@ -558,6 +561,10 @@ def create_argparser():
                        help="With --mcpl and --figure: also simulate the direct beam with these FWHM values [m] of the detector "
                             "position resolution along the NeXus y axis (along the tubes of D22), shown in the profile figure "
                             "(<savename>_profiles) next to the instrument's resolution, e.g. 0.004 0.0075 0.012.")
+    parser.add_argument('--json', type=str, default=None, metavar='FILE',
+                        help="Write the result to a JSON file (detector_centre_offset [m], the settings used, the input files, "
+                             "and the measured incident angle with --sample_nxs), which mg_run, mg_fit and mg_plot accept as "
+                             "--instrument_detector_centre_offset FILE.json instead of the two numbers.")
     check.add_argument('--savename', type=str, default='beam_centre_check', help="Output file name (without extension) for --figure png/pdf (default: beam_centre_check; the incident-angle figure gets the suffix _incident_angle).")
     check.add_argument('--sample_nxs', type=str, default=None, help="Sample measurement (same wavelength and detector position): measure the real incident angle from the distance of the specular spot to the direct beam, and compare it with --alpha.")
     check.add_argument('--alpha', type=float, default=None, help="Intended incident angle [deg], compared with the angle measured from --sample_nxs.")
@@ -586,6 +593,11 @@ def main():
             beam_window=args.beam_window
         )
         print(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
+        result = {'detector_centre_offset': [float(offset[0]), float(offset[1])], 'unit': 'm',
+                  'direct_beam_file': os.path.abspath(args.filepath), 'instrument': args.instrument,
+                  'wavelength_angstrom': args.wavelength, 'sample_orientation': args.sample_orientation,
+                  'beam_angle_deg': args.beam_angle, 'beam_window_m': args.beam_window,
+                  'command': ' '.join(sys.argv), 'timestamp': datetime.datetime.now().isoformat()}
         if args.mcpl:
             compare_with_simulated_direct_beam(args.filepath, args.mcpl, offset, beam_angle=args.beam_angle, wavelength=args.wavelength,
                                                sample_orientation=args.sample_orientation, instrument_name=args.instrument,
@@ -598,11 +610,16 @@ def main():
                                                     alpha=args.alpha, figure=args.figure,
                                                     savename=f"{args.savename}_incident_angle")
             print(f"\nIncident angle measured from the specular spot of {args.sample_nxs}: {alpha_measured:.4f} deg")
+            result.update({'sample_file': os.path.abspath(args.sample_nxs), 'alpha_measured_deg': float(alpha_measured)})
             if args.alpha is not None:
                 print(f"Given --alpha: {args.alpha:.4f} deg (difference {alpha_measured - args.alpha:+.4f} deg)")
                 if abs(alpha_measured - args.alpha) > max(0.05 * abs(args.alpha), 0.01):
                     print("WARNING: the measured incident angle differs from --alpha by more than 5% (or 0.01 deg): check the "
                           "incident angle, the sample orientation, and the sample alignment.")
+        if args.json:
+            with open(args.json, 'w') as f:
+                json.dump(result, f, indent=2)
+            print(f"Created {args.json} (use it as --instrument_detector_centre_offset {args.json})")
     except Exception as e:
         print(f"Error: {e}")
         sys.exit(1)
