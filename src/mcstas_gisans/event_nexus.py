@@ -2,7 +2,7 @@
 Time-of-flight event data in the NeXus layout (review C-01 / A-04b): the event output of mg_run for TOF instruments,
 and the common in-memory form of simulated and measured TOF events.
 
-File layout (HDF5, NeXus classes in the NX_class attributes; readable by scippnexus, Mantid and NeXus viewers):
+File layout (HDF5, NeXus classes in the NX_class attributes; readable by scippnexus, Mantid and NeXus viewers)::
 
     /entry                                  NXentry (default)
       /instrument                           NXinstrument, name

@@ -15,6 +15,7 @@
       particles_reaching_slices
       pixel_path_lengths
       read_intensity_factor_spectrum
+      slice_q_edges
       tof_bin_wavelengths
       tof_to_wavelength
       wavelength_to_tof

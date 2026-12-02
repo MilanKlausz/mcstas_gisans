@@ -44,7 +44,7 @@ def _unit(v: sc.Variable) -> sc.Variable:
 
 def gravity_drop(path_length: sc.Variable, wavelength: sc.Variable, gravity: sc.Variable) -> sc.Variable:
     """The drop [unit of path_length] of a neutron of the given wavelength over the straight path path_length:
-    |g| t^2 / 2 with t = path_length / v = path_length m_n wavelength / h."""
+    g t^2 / 2 (g the magnitude of the gravity vector) with t = path_length / v = path_length m_n wavelength / h."""
     t = sc.to_unit(path_length, 'm', copy=False) * sc.to_unit(wavelength, 'angstrom', copy=False) / sc.scalar(H_OVER_MN, unit='m*angstrom/s')
     return sc.to_unit(0.5 * sc.norm(gravity) * t**2, path_length.unit)
 

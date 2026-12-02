@@ -24,6 +24,7 @@ This framework facilitates the modelling and analysis of GISANS (Grazing Inciden
    fitting_guide
    custom_sample
    dmsc_cluster
+   lumi_cluster
 
 .. toctree::
    :maxdepth: 2

@@ -264,8 +264,9 @@ member, so its trial points, and the fit, differ from a fit without it; the loss
 The workers stop when the coordinator ends. Measured with a fit evaluation of the microgel model (D22 high
 resolution, 82x33 outgoing directions, 112 processes per *quark* node; 110.9 s on one node): 2 nodes 1.4-1.5x,
 4 nodes 3.4x, 8 nodes 6.5x faster (images 7x; 4 chunks per process, the default; 2 chunks per process: 6.0x, 8: no further gain). The coordinator needs little time of its own
-(the neutrons of a chunk and its detector histogram, sent as its non-zero pixels, are small). Not supported: TOF
-event files (time-of-flight instruments without ``mg_fit --wavelength_slice``).
+(the neutrons of a chunk and its detector histogram, sent as its non-zero pixels, are small). TOF event files
+(``mg_run`` of a time-of-flight instrument) work on several nodes when the output is on the shared file system (see
+above).
 
 Creating plots would also be more convenient with a batch file (e.g., *submitPlot.batch*) with content like the following:
 

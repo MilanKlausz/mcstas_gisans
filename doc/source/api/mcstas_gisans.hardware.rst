@@ -8,5 +8,6 @@
 
    .. autosummary::
    
+      default_process_count
       get_available_cores
    

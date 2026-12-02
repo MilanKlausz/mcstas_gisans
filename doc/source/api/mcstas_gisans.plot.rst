@@ -15,4 +15,5 @@
       get_overlay_plot_axes
       get_plot_ranges
       main
+      print_file_info
    

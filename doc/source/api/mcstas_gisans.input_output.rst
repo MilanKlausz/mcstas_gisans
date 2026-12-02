@@ -8,6 +8,7 @@
 
    .. autosummary::
    
+      file_sha256
       get_particles
       load_scipp_file
       print_tof_limits

@@ -4,10 +4,17 @@
 .. automodule:: mcstas_gisans.cluster
 
    
+   .. rubric:: Module Attributes
+
+   .. autosummary::
+   
+      TASK_FUNCTIONS
+   
    .. rubric:: Functions
 
    .. autosummary::
    
+      code_version
       get_coordinator
       run_worker
       setup_from_args
