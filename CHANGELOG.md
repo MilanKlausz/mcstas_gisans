@@ -13,6 +13,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_plot -f FILE --info`: prints the metadata of simulation files (instrument, sample with its arguments, MCPL
+  input, provenance with the command line and the settings) without plotting. The provenance of new files has the
+  settings fingerprint (`settings_json`), the parallel setup, and the SHA-256 of the MCPL file.
 - Documentation: running McStas in parts (seeds, intensity of merged MCPL files), comparing direct-beam widths, Apple
   silicon notes for building BornAgain wheels (INSTALL.md), a quick start in the README.
 - Processing on **several cluster nodes** (`mg_run` / `mg_fit --cluster_nodes N --cluster_address_file F`, new command

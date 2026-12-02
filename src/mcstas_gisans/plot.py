@@ -598,6 +598,36 @@ def default_intensity_min(args: Any, has_simulation: bool) -> float:
     return 1e-9
 
 
+def print_file_info(filename: str) -> None:
+    """mg_plot --info: the metadata of a simulation file (.h5 or .nxs), group by group (the sample script is
+    shortened to its first lines)."""
+    import scipp as sc
+    if filename.endswith('.nxs'):
+        from .event_nexus import load_tof_events
+        dg = load_tof_events(filename)
+    else:
+        dg = load_scipp_file(filename)
+    print(f"=== {filename}")
+    data = dg['data']
+    if data.bins is not None:
+        print(f"data: TOF events, {int(data.bins.size().sum().value)} events in {data.sizes}, sum of weights "
+              f"{float(data.bins.sum().sum().value):.6g}")
+    else:
+        print(f"data: detector image {data.sizes}, sum {float(data.sum().value):.6g}")
+    for group in ('instrument', 'sample', 'mcpl', 'provenance'):
+        if group not in dg:
+            continue
+        print(f"[{group}]")
+        for key, value in dg[group].items():
+            text = value.value if isinstance(value, sc.Variable) and value.ndim == 0 else value
+            text = text.decode() if isinstance(text, bytes) else str(text)
+            if key == 'script_content':
+                lines = text.splitlines()
+                text = f"({len(lines)} lines) " + ' | '.join(lines[:3])
+            unit = f" {value.unit}" if isinstance(value, sc.Variable) and value.unit not in (None, sc.units.dimensionless) else ''
+            print(f"  {key}: {text}{unit}")
+
+
 def main() -> None:
     """
     Main plotting routine.
@@ -607,6 +637,11 @@ def main() -> None:
     from .plot_cli import create_argparser, parse_args
     parser = create_argparser()
     args = parse_args(parser)
+
+    if getattr(args, 'info', False):
+        for filename in args.filename or []:
+            print_file_info(filename)
+        return
 
     # set global font size for axis labels, titles, and tick marks
     plt.rcParams.update({'font.size': args.font_size})

@@ -78,6 +78,14 @@ The exact software versions and command-line execution state used to generate th
 * ``mcstas_gisans_git_commit`` (scalar string): ``git describe`` of the source tree when run from a git checkout (``-dirty`` if it had uncommitted changes).
 * ``mcpl_version`` (scalar string): The version of the underlying MCPL library.
 * ``timestamp`` (scalar string): The ISO 8601 timestamp of when the simulation was executed.
+* ``settings_json`` (scalar string): the settings that define the result (every option except output, parallel and
+  monitoring options), as compared by ``mg_fit`` when a fit is continued.
+* ``parallel_processes`` / ``bornagain_number_of_threads`` (scalar strings): the parallel setup (``None``: default).
+
+The ``mcpl`` block also has ``sha256``, the checksum of the MCPL file, to recognise the exact input.
+
+``mg_plot -f FILE --info`` prints all of this for a ``.h5`` or ``.nxs`` file (the sample script shortened), without
+plotting.
 
 6. The TOF event file (``.nxs``)
 --------------------------------

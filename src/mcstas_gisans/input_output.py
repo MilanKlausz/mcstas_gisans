@@ -114,6 +114,39 @@ def load_scipp_file(filename: str) -> Any:
     return sc.io.hdf5.load_hdf5(filename)
 
 
+def file_sha256(path: str) -> str:
+    """SHA-256 of a file (cached per path, size and modification time: an mg_fit run hashes its MCPL file once)."""
+    import os
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return 'unknown'
+    return _file_sha256(os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+
+
+from functools import lru_cache
+
+
+@lru_cache(maxsize=8)
+def _file_sha256(path: str, size: int, mtime_ns: int) -> str:
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 22), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _settings_json(args: Any) -> str:
+    """The settings fingerprint of mg_fit's continuation (fit_restart.settings_fingerprint) as JSON."""
+    import json
+    try:
+        from .fit_restart import settings_fingerprint
+        return json.dumps(settings_fingerprint(args), sort_keys=True, default=str)
+    except Exception as error:  # never fail the saving of a result for its provenance
+        return f"unavailable: {error!r}"
+
+
 def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], result: Dict[str, Any], args: Any, mcpl_metadata: Any = None, chunk_size: int = 1000000) -> None:
     """
     Save the output of a simulation: monochromatic instruments as a scipp DataGroup (.h5: the pixel histogram with
@@ -205,8 +238,15 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
         'mcstas_gisans_version': sc.scalar(mg_version),
         'mcstas_gisans_git_commit': sc.scalar(git_commit),
         'mcpl_version': sc.scalar(mcpl.__version__),
-        'timestamp': sc.scalar(datetime.datetime.now().isoformat())
+        'timestamp': sc.scalar(datetime.datetime.now().isoformat()),
+        # review E-10/C-03: the settings that define the result (as compared by mg_fit's continuation), the parallel
+        # setup, and a checksum of the input
+        'settings_json': sc.scalar(_settings_json(args)),
+        'parallel_processes': sc.scalar(str(getattr(args, 'parallel_processes', None))),
+        'bornagain_number_of_threads': sc.scalar(str(getattr(args, 'bornagain_number_of_threads', None))),
     }
+    if mcpl_group is not None:
+        mcpl_group['sha256'] = sc.scalar(file_sha256(getattr(args, 'filename', '')))
 
     if inst.is_tof_instrument:
         # TOF events: NeXus NXevent_data file (event_nexus; review C-01)

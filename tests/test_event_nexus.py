@@ -97,3 +97,24 @@ def test_pixel_outside_the_detector_is_refused(tmp_path):
     _, _, _, positions = _events(n_pixels=4)
     with pytest.raises(ValueError, match='outside the detector'):
         write_tof_events(str(tmp_path / 'x.nxs'), np.array([0, 4]), np.ones(2), np.ones(2), positions, 1.0, 'x', {})
+
+
+def test_mg_plot_info_prints_the_metadata(tmp_path, capsys):
+    """mg_plot --info (review E-10/H-02): the metadata of a simulation file without plotting."""
+    import sys
+    from mcstas_gisans import plot
+    event_id, tof, weight, positions = _events()
+    path = str(tmp_path / 'events.nxs')
+    metadata = dict(METADATA)
+    metadata['provenance'] = dict(METADATA['provenance'], settings_json=sc.scalar('{"alpha": 0.3}'))
+    write_tof_events(path, event_id, tof, weight, positions, 19.2625, 'sans2d', metadata)
+    argv = sys.argv
+    try:
+        sys.argv = ['mg_plot', '-f', path, '--info']
+        plot.main()
+    finally:
+        sys.argv = argv
+    out = capsys.readouterr().out
+    assert f"data: TOF events, {len(event_id)} events" in out
+    assert "alpha_inc_deg: 0.321 deg" in out and "cli_command: mg_run x.mcpl" in out
+    assert 'settings_json: {"alpha": 0.3}' in out and 'arguments_json: "r=1"' in out

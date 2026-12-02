@@ -15,6 +15,7 @@ def create_argparser():
     parser.add_argument('-t', '--experiment_time', default=None, type=float, help = 'Experiment time in seconds to scale the results up to. (e.g. 10800). Poisson noise is applied to the upscaled simulation. If a --nxs file reports its own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
     parser.add_argument('--background', default=0, type=float, help = 'Add Poisson background to each bin.')
     parser.add_argument('-v', '--verbose', action='store_true', help = 'Verbose output.')
+    parser.add_argument('--info', action='store_true', help = 'Print the metadata of the simulation files (--filename: instrument, sample with its arguments, MCPL input, provenance incl. the command line and the settings) and exit, without plotting.')
     parser.add_argument('--csv', action='store_true', help = 'Also write each simulated Q histogram in csv format, next to its input file (<input>.csv).')
     # The instrument option was moved to instrumentGroup
 
@@ -89,6 +90,8 @@ def parse_args(parser):
         parser.error("--instrument_beam_declination_angle was renamed to --instrument_beam_angle, with the OPPOSITE sign "
                      f"(positive = beam rising towards the sample normal): use --instrument_beam_angle {-args.instrument_beam_declination_angle}")
 
+    if args.info and not args.filename:
+        parser.error('--info prints the metadata of simulation files: give them with --filename.')
     if args.filename is None and args.nxs is None:
         parser.error('No input file provided! This is only allowed when the --nxs option is used.')
 
