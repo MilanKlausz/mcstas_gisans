@@ -208,11 +208,13 @@ class Coordinator:
     def total_processes(self) -> int:
         return sum(n.processes for n in self.nodes if n.alive)
 
-    def map(self, func: Callable, tasks: Sequence[tuple], shared: Any = None, shared_index: int = 0) -> List[Any]:
+    def map(self, func: Callable, tasks: Sequence[tuple], shared: Any = None, shared_index: int = 0,
+            on_result: Optional[Callable[[int, Any], None]] = None) -> List[Any]:
         """``func(*task)`` for every task on the nodes; results in task order. func must be importable by the workers
         (a module-level function of mcstas_gisans). The first task error is raised here. With `shared`, every task
         lacks one argument, `shared`, inserted at shared_index: it is pickled once and sent once to every node
-        (instead of with every chunk), and each process loads it once."""
+        (instead of with every chunk), and each process loads it once. With on_result, every result is passed to
+        on_result(task index, result) as it arrives (one at a time) and not kept (the returned list holds None)."""
         self._call = getattr(self, '_call', 0) + 1
         call = self._call
         func_name = _function_name(func)
@@ -230,6 +232,9 @@ class Coordinator:
         def finish(i, value):
             with self._lock:
                 if i not in results:
+                    if on_result is not None:
+                        on_result(i, value)
+                        value = None
                     results[i] = value
                     progress.chunk_done()
 
@@ -318,7 +323,8 @@ class Coordinator:
             if not any(n.alive for n in self.nodes) or len(missing) == len(tasks):
                 raise RuntimeError(f"Cluster: {len(missing)} chunk(s) could not be processed (no working node left)")
             print(f"Cluster: {len(missing)} chunk(s) left after a node failure, processed again", flush=True)
-            for i, value in zip(missing, self.map(func, [tasks[i] for i in missing], shared, shared_index)):
+            retry = None if on_result is None else (lambda j, value: on_result(missing[j], value))
+            for i, value in zip(missing, self.map(func, [tasks[i] for i in missing], shared, shared_index, on_result=retry)):
                 results[i] = value
         print(f"Cluster: {len(tasks)} chunks in {time.time() - t0:.1f} s" +
               (f", shared {len(payload) / 1e6:.2f} MB" if payload is not None else "") + " (" +

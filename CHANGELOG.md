@@ -211,6 +211,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- Parallel runs (`mg_run`, `mg_fit`, local and `--cluster_nodes`): the chunk results are summed as they arrive
+  instead of being kept until all chunks are done (lower peak memory, important for TOF histograms with many
+  processes), always in chunk order, so the results stay bit-identical for a given `--seed`.
 - TOF event output of `mg_run`: the processes write their event chunks into a hidden directory next to the output
   file (`.<savename>_events_*`, removed at the end, also when the run fails) instead of the system temporary
   directory; the main process reads them into one array per column (no second copy). This makes TOF event output

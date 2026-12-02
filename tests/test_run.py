@@ -370,3 +370,38 @@ def test_event_directory_is_removed_with_its_chunk_files(tmp_path):
     (event_dir / 'other.txt').write_text('keep')
     _remove_event_dir(str(event_dir))
     assert (event_dir / 'other.txt').exists() and not (event_dir / 'chunk_1.h5').exists()
+
+
+def test_ordered_merge_gives_the_same_sums_in_any_arrival_order():
+    """Review E-03: chunk results are summed as they arrive, but always in chunk order, so the floating-point result
+    does not depend on which chunk finishes first."""
+    from types import SimpleNamespace
+    from mcstas_gisans.run import OrderedMerge
+    rng = np.random.default_rng(4)
+    detector = SimpleNamespace(pixels_x_nexus=7, pixels_y_nexus=5)
+    params = {'instrument': SimpleNamespace(detector=detector, is_tof_instrument=True)}
+    n_members, n_chunks = 2, 6
+    chunks = [{'pixelHist': rng.random((7, 5)) * 10.0 ** rng.integers(-8, 8), 'pixelHistWeightsSquared': rng.random((7, 5)),
+               'tofHist': rng.random((35, 4)) * 10.0 ** rng.integers(-8, 8), 'tofHistWeightsSquared': rng.random((35, 4)),
+               'directions': 3, 'directions_skipped': 1, 'temp_h5_path': None} for _ in range(n_members * n_chunks)]
+
+    def merged(order):
+        merge = OrderedMerge([params, params], n_chunks)
+        for i in order:
+            merge.add(i, chunks[i])
+        return merge.results()
+
+    reference = merged(range(len(chunks)))
+    for order in (list(reversed(range(len(chunks)))), list(rng.permutation(len(chunks)))):
+        for got, want in zip(merged(order), reference):
+            for key in ('pixelHist', 'pixelHistWeightsSquared', 'tofHist', 'tofHistWeightsSquared'):
+                np.testing.assert_array_equal(got[key], want[key])
+            assert got['directions'] == want['directions'] == 3 * n_chunks
+    # sequential sums in chunk order
+    np.testing.assert_array_equal(reference[1]['pixelHist'],
+                                  sum((c['pixelHist'] for c in chunks[n_chunks:]), np.zeros((7, 5))))
+    incomplete = OrderedMerge([params], 3)
+    incomplete.add(0, chunks[0])
+    incomplete.add(2, chunks[2])
+    with pytest.raises(RuntimeError, match='not all chunks'):
+        incomplete.results()

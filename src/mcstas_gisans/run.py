@@ -656,72 +656,128 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
     starts = np.linspace(0, len(particles), n_chunks + 1).astype(int)
     tasks = [(particles[starts[i]:starts[i + 1]], int(starts[i]), member) for member in range(n_members) for i in range(n_chunks)]
 
+    merge = OrderedMerge(params_list, n_chunks)
     if coordinator is not None:
         # the parameter sets go to every node once (shared), the chunk tasks carry only the neutrons
-        results = coordinator.map(_process_member_chunk, tasks, shared=params_list, shared_index=1)
+        try:
+            coordinator.map(_process_member_chunk, tasks, shared=params_list, shared_index=1, on_result=merge.add)
+        except BaseException:
+            _remove_files(merge.temp_files())
+            raise
     elif process_number == 1:
-        results = [process_particles(chunk, params_list[member], start) for chunk, start, member in tasks]
+        for i, (chunk, start, member) in enumerate(tasks):
+            merge.add(i, process_particles(chunk, params_list[member], start))
     else:
         # A worker that raises passes its exception on (f.result()); a worker that is killed (e.g. by the
         # OOM killer) breaks the pool, which raises BrokenProcessPool. (multiprocessing.Pool replaces a
         # killed worker and waits forever for its lost task.)
         executor = ProcessPoolExecutor(max_workers=min(process_number, len(tasks)), initializer=_set_worker_params,
                                        initargs=(params_list,))
-        futures = [executor.submit(_process_member_chunk_local, *task) for task in tasks]
+        futures = {executor.submit(_process_member_chunk_local, *task): i for i, task in enumerate(tasks)}
         try:
             from concurrent.futures import as_completed
             from .cluster import ChunkProgress
             progress = ChunkProgress(len(futures))
             for f in as_completed(futures):
-                f.result()  # raises the exception of a failed chunk here
+                merge.add(futures[f], f.result())  # f.result() raises the exception of a failed chunk here
+                futures[f] = None  # the result is in the merge: the future need not keep it
                 progress.chunk_done()
-            results = [f.result() for f in futures]
         except BaseException as e:
             executor.shutdown(wait=True, cancel_futures=True)
-            for f in futures:  # temporary TOF event files of the workers that did finish
-                if f.done() and not f.cancelled() and f.exception() is None and f.result().get('temp_h5_path'):
-                    if os.path.exists(f.result()['temp_h5_path']):
-                        os.remove(f.result()['temp_h5_path'])
+            # event chunk files of the workers that did finish (in the merge, or not yet collected)
+            late = [f.result().get('temp_h5_path') for f, i in futures.items()
+                    if i is not None and f.done() and not f.cancelled() and f.exception() is None]
+            _remove_files(merge.temp_files() + [p for p in late if p])
             if isinstance(e, BrokenProcessPool):
                 raise RuntimeError("A parallel process was terminated abruptly (e.g. killed by the out-of-memory killer "
                                    "or a signal); the run is stopped. Fewer --parallel_processes need less memory.") from e
             raise
         executor.shutdown(wait=True)
-    return [_merge_results(results[member * n_chunks:(member + 1) * n_chunks], params_list[member]) for member in range(n_members)]
+    return merge.results()
+
+
+def _remove_files(paths: List[str]) -> None:
+    for path in paths:
+        if path and os.path.exists(path):
+            os.remove(path)
+
+
+class OrderedMerge:
+    """
+    Sums the chunk results of process_particles into one simulation result per parameter set while they arrive (review
+    E-03: the chunk results are not all held until the end), always in chunk order, so the floating-point sums are the
+    same whatever order the chunks finish in (bit-identical results for a seed, which the fit cache relies on). Only
+    chunks that arrive before an earlier chunk of their parameter set wait in memory.
+
+    A simulation result (the one form that leaves the simulation, mg_run and mg_fit): 'pixelHist',
+    'pixelHistWeightsSquared' (zeros for TOF instruments), 'directions', 'directions_skipped', with --wavelength_slice
+    'tofHist' and 'tofHistWeightsSquared', and for TOF instruments 'temp_h5_paths' (the event chunk files, empty in
+    histogram mode). A chunk result has 'temp_h5_path' (one file or None) instead.
+    """
+
+    def __init__(self, params_list: List[Dict[str, Any]], n_chunks: int) -> None:
+        self.params_list = params_list
+        self.n_chunks = n_chunks
+        self._waiting: List[Dict[int, Dict[str, Any]]] = [{} for _ in params_list]
+        self._next = [0] * len(params_list)
+        self._sum: List[Dict[str, Any]] = [self._empty(p) for p in params_list]
+
+    @staticmethod
+    def _empty(params: Dict[str, Any]) -> Dict[str, Any]:
+        detector = params['instrument'].detector
+        shape = (detector.pixels_x_nexus, detector.pixels_y_nexus)
+        result: Dict[str, Any] = {'pixelHist': np.zeros(shape), 'pixelHistWeightsSquared': np.zeros(shape),
+                                  'directions': 0, 'directions_skipped': 0}
+        if params['instrument'].is_tof_instrument:
+            result['temp_h5_paths'] = []
+        return result
+
+    def add(self, task_index: int, chunk_result: Dict[str, Any]) -> None:
+        """The result of task task_index (= member * n_chunks + chunk) of process_batch_parallelly."""
+        member, chunk = divmod(task_index, self.n_chunks)
+        waiting = self._waiting[member]
+        waiting[chunk] = chunk_result
+        while self._next[member] in waiting:
+            self._accumulate(self._sum[member], waiting.pop(self._next[member]))
+            self._next[member] += 1
+
+    @staticmethod
+    def _accumulate(total: Dict[str, Any], chunk: Dict[str, Any]) -> None:
+        if chunk['pixelHist'] is not None:
+            total['pixelHist'] += chunk['pixelHist']
+            total['pixelHistWeightsSquared'] += chunk['pixelHistWeightsSquared']
+        total['directions'] += chunk.get('directions', 0)
+        total['directions_skipped'] += chunk.get('directions_skipped', 0)
+        if chunk.get('tofHist') is not None:  # TOF histogram mode (params['tof_bin_edges'])
+            if 'tofHist' in total:
+                total['tofHist'] += chunk['tofHist']
+                total['tofHistWeightsSquared'] += chunk['tofHistWeightsSquared']
+            else:
+                total['tofHist'] = np.array(chunk['tofHist'], dtype=np.float64, copy=True)
+                total['tofHistWeightsSquared'] = np.array(chunk['tofHistWeightsSquared'], dtype=np.float64, copy=True)
+        if 'temp_h5_paths' in total and chunk.get('temp_h5_path'):
+            total['temp_h5_paths'].append(chunk['temp_h5_path'])
+
+    def temp_files(self) -> List[str]:
+        """The event chunk files received so far (to remove them if the run fails)."""
+        files = [path for total in self._sum for path in total.get('temp_h5_paths', [])]
+        return files + [r['temp_h5_path'] for waiting in self._waiting for r in waiting.values() if r.get('temp_h5_path')]
+
+    def results(self) -> List[Dict[str, Any]]:
+        if any(n != self.n_chunks for n in self._next):
+            raise RuntimeError("OrderedMerge: not all chunks of the simulation arrived.")
+        return self._sum
 
 
 def _merge_results(results: List[Dict[str, Any]], params: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Sum the chunk results of process_particles (in chunk order) into a simulation result, the one form that leaves the
-    simulation (mg_run, mg_fit): 'pixelHist', 'pixelHistWeightsSquared' (zeros for TOF instruments), 'directions',
-    'directions_skipped', with --wavelength_slice 'tofHist' and 'tofHistWeightsSquared', and for TOF instruments
-    'temp_h5_paths' (list of the temporary event files, empty in histogram mode). A chunk result has 'temp_h5_path'
-    (one file or None) instead.
-    """
-    is_tof = params['instrument'].is_tof_instrument
-    pixel_hist = np.zeros((params['instrument'].detector.pixels_x_nexus, params['instrument'].detector.pixels_y_nexus))
-    pixel_hist_weights_squared = np.zeros((params['instrument'].detector.pixels_x_nexus, params['instrument'].detector.pixels_y_nexus))
-    
-    for process_result in results:
-        if process_result['pixelHist'] is not None:
-            pixel_hist += process_result['pixelHist']
-            pixel_hist_weights_squared += process_result['pixelHistWeightsSquared']
-            
-    result: Dict[str, Any] = {
-        'pixelHist': pixel_hist,
-        'pixelHistWeightsSquared': pixel_hist_weights_squared,
-        'directions': sum(r.get('directions', 0) for r in results),
-        'directions_skipped': sum(r.get('directions_skipped', 0) for r in results)
-    }
-    tof_hists = [r['tofHist'] for r in results if r.get('tofHist') is not None]
-    if tof_hists:  # TOF histogram mode (params['tof_bin_edges'])
-        result['tofHist'] = np.sum(tof_hists, axis=0)
-        result['tofHistWeightsSquared'] = np.sum([r['tofHistWeightsSquared'] for r in results if r.get('tofHist') is not None], axis=0)
+    """Sum the chunk results of one parameter set (in chunk order) into a simulation result (OrderedMerge)."""
+    merge = OrderedMerge([params], max(1, len(results)))
+    for i, r in enumerate(results):
+        merge.add(i, r)
+    if not results:
+        return merge._sum[0]
+    return merge.results()[0]
 
-    if is_tof:
-        result['temp_h5_paths'] = [r['temp_h5_path'] for r in results if r.get('temp_h5_path')]
-        
-    return result
 
 def main() -> None:
     """
