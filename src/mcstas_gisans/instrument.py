@@ -8,7 +8,18 @@ from typing import Optional, Tuple, Dict, Any, Union
 import numpy.typing as npt
 
 from .detector import Detector
-from .particle_calculations import calculate_wavenumber, calculate_neutron_velocity
+from .particle_calculations import calculate_wavenumber
+from . import gisans_graph
+
+def sc_vector(values: npt.NDArray):
+    import scipp as sc
+    return sc.vector(np.asarray(values, dtype=np.float64))
+
+
+def sc_to_numpy(variable, unit: str) -> npt.NDArray[np.float64]:
+    """The values of a scipp variable in the given unit, as a numpy array."""
+    return np.asarray(variable.to(unit=unit, dtype='float64', copy=False).values, dtype=np.float64)
+
 
 class Instrument:
     """
@@ -82,6 +93,12 @@ class Instrument:
             # None (not 0) without a selected wavelength, so that using it fails loudly
             self.wavenumber_fixed = float(calculate_wavenumber(wavelength_selected)) if wavelength_selected is not None else None
 
+        # The reduction geometry (gisans_graph) in the lab (NeXus) frame: the surface normal of the sample and the
+        # direction of the incident beam at the sample (it carries alpha and the beam angle)
+        coords = self.detector.coords
+        self.sample_normal_lab = np.array(coords.bornagain_to_nexus(0.0, 0.0, 1.0), dtype=np.float64)
+        self.incident_direction_lab = np.array(coords.bornagain_to_nexus(*self.calculate_incident_direction()), dtype=np.float64)
+
     def calculate_incident_direction(self, wavelength: Optional[float] = None) -> npt.NDArray[np.float64]:
         """
         Incident beam direction at the sample in the BornAgain frame: (cos a, 0, -sin a).
@@ -116,16 +133,31 @@ class Instrument:
         wavelength : float or ndarray broadcastable to positions_nexus[..., 0]
             Wavelength in Angstrom.
         """
+        launch, wavelength, shape = self._launch_directions(positions_nexus, wavelength)
+        frame = self._sample_frame()
+        incident = sc_vector(self.incident_direction_lab)
+        q = [getattr(gisans_graph, f'q_{axis}')(launch, incident, wavelength, frame[f'sample_e{axis}']) for axis in 'xyz']
+        return np.stack([sc_to_numpy(c, '1/nm') for c in q], axis=-1).reshape(shape + (3,))
+
+    def _sample_frame(self):
+        import scipp as sc
+        return gisans_graph.sample_frame(sc.vector(self.incident_direction_lab), sc.vector(self.sample_normal_lab))
+
+    def _gravity(self):
+        import scipp as sc
+        return sc.vector([0.0, 0.0, 0.0], unit='m/s^2') if self.no_gravity else gisans_graph.GRAVITY
+
+    def _launch_directions(self, positions_nexus: npt.NDArray, wavelength: Union[float, npt.NDArray]):
+        """The launch directions (gisans_graph.launch_direction) and wavelengths of the detection points as flat scipp
+        variables, and the broadcast shape of the points."""
+        import scipp as sc
         pos = np.asarray(positions_nexus, dtype=np.float64)
-        x, y, z = self.detector.coords.nexus_to_bornagain(pos[..., 0], pos[..., 1], pos[..., 2])
-        launch = np.stack(np.broadcast_arrays(x, y, z), axis=-1)
         wavelength = np.asarray(wavelength, dtype=np.float64)
-        if not self.no_gravity:
-            t = np.linalg.norm(launch, axis=-1) / calculate_neutron_velocity(wavelength)
-            launch = launch - 0.5 * self.detector.gravity_acceleration_vector * (t**2)[..., np.newaxis]
-        u_out = launch / np.linalg.norm(launch, axis=-1, keepdims=True)
-        k = calculate_wavenumber(wavelength)
-        return np.asarray(k)[..., np.newaxis] * (u_out - self.calculate_incident_direction())
+        shape = np.broadcast_shapes(pos.shape[:-1], wavelength.shape)
+        pos = np.broadcast_to(pos, shape + (3,)).reshape(-1, 3)
+        wavelength = sc.array(dims=['point'], values=np.broadcast_to(wavelength, shape).reshape(-1), unit='angstrom')
+        scattered = sc.vectors(dims=['point'], values=pos, unit='m')
+        return gisans_graph.launch_direction(scattered, wavelength, self._gravity()), wavelength, shape
 
     def calculate_exit_angles_from_nexus_positions(
         self, positions_nexus: npt.NDArray, wavelength: Union[float, npt.NDArray]
@@ -136,10 +168,9 @@ class Instrument:
         calculate_q_from_nexus_positions (with the gravity correction unless no_gravity), i.e.
         Qz = k (sin alpha_f + sin alpha). The specular reflection has alpha_f = alpha.
         """
-        wavelength = np.asarray(wavelength, dtype=np.float64)
-        q_z = self.calculate_q_from_nexus_positions(positions_nexus, wavelength)[..., 2]
-        sin_exit = q_z / calculate_wavenumber(wavelength) - np.sin(self.alpha_inc)
-        return np.rad2deg(np.arcsin(np.clip(sin_exit, -1.0, 1.0)))
+        launch, _, shape = self._launch_directions(positions_nexus, wavelength)
+        alpha_f = gisans_graph.exit_angle(launch, self._sample_frame()['sample_ez'])
+        return sc_to_numpy(alpha_f, 'deg').reshape(shape)
 
     def direct_beam_landing_point_nexus(self, wavelength: Optional[float]) -> npt.NDArray[np.float64]:
         """
@@ -150,8 +181,8 @@ class Instrument:
         L = self.sample_detector_distance
         point = np.array([ux, uy, uz]) * (L / uz)
         if not self.no_gravity and wavelength is not None:
-            t = L / (uz * calculate_neutron_velocity(wavelength))
-            point[1] -= 0.5 * 9.80665 * t**2
+            t = (L / uz) * wavelength / gisans_graph.H_OVER_MN  # flight time over the beam axis [s]
+            point[1] -= 0.5 * gisans_graph.STANDARD_GRAVITY * t**2
         return point
 
     def get_wavenumber(self, wavelength: Optional[float]) -> float:
@@ -198,75 +229,23 @@ class Instrument:
             Updated Scipp DataArray with Qx, Qy, Qz coordinates attached.
         """
         import scipp as sc
-        import scippneutron as scn
-        import scipy.constants as const
-
-        h_over_m = sc.scalar(const.h / const.m_n, unit='m**2/s')
-
-        # Pixel positions (NeXus frame) -> BornAgain frame with the shared CoordinateTransform
-        pos = scipp_da.coords['position']
-        pos_values = np.asarray(pos.values)
-        px, py, pz = self.detector.coords.nexus_to_bornagain(pos_values[..., 0], pos_values[..., 1], pos_values[..., 2])
-        P = [sc.array(dims=pos.dims, values=np.broadcast_to(c, pos.shape).copy(), unit='m') for c in (px, py, pz)]
-
-        if self.is_tof_instrument:
-            needs_wavelength = (
-                (scipp_da.bins is not None and 'wavelength' not in scipp_da.bins.coords) or
-                (scipp_da.bins is None and 'wavelength' not in scipp_da.coords)
-            )
-            if needs_wavelength:
-                # scn.convert needs sample_position/source_position to compute the
-                # flight path length; these aren't part of the saved event data
-                # itself (only of the separate 'instrument' metadata group), so
-                # attach them here from self.nominal_source_sample_distance, which
-                # is already adjusted for WFM mode (shorter virtual-source distance)
-                # at construction time.
-                if 'sample_position' not in scipp_da.coords:
-                    scipp_da.coords['sample_position'] = sc.vector(value=[0.0, 0.0, 0.0], unit='m')
-                if 'source_position' not in scipp_da.coords:
-                    scipp_da.coords['source_position'] = sc.vector(value=[0.0, 0.0, -self.nominal_source_sample_distance], unit='m')
-
-            if scipp_da.bins is not None:
-                if 'wavelength' not in scipp_da.bins.coords:
-                    scipp_da = scn.convert(scipp_da, origin='tof', target='wavelength', scatter=True)
-                wavelength = scipp_da.bins.coords['wavelength']
-            else:
-                if 'wavelength' not in scipp_da.coords:
-                    scipp_da = scn.convert(scipp_da, origin='tof', target='wavelength', scatter=True)
-                wavelength = scipp_da.coords['wavelength']
-        else:
+        da = scipp_da
+        if 'sample_position' not in da.coords:
+            da = da.assign_coords(sample_position=sc.vector(value=[0.0, 0.0, 0.0], unit='m'))
+        if 'source_position' not in da.coords:
+            # the source on the incident beam axis; only its distance (nominal_source_sample_distance, shortened in
+            # WFM mode) enters, through L1 of the time-of-flight conversion
+            da = da.assign_coords(source_position=da.coords['sample_position'] - sc.vector(
+                self.incident_direction_lab * self.nominal_source_sample_distance, unit='m'))
+        # the incident beam direction of the instrument (alpha, beam angle), with the length L1 of the file
+        l1 = sc.norm(da.coords['sample_position'] - da.coords['source_position'])
+        da = da.assign_coords(incident_beam=sc.vector(self.incident_direction_lab) * l1,
+                              sample_normal=sc.vector(self.sample_normal_lab), gravity=self._gravity())
+        if not self.is_tof_instrument:
             if self.wavelength_selected is None:
                 raise ValueError("compute_q_scipp requires wavelength_selected for a non-TOF instrument.")
-            wavelength = sc.scalar(self.wavelength_selected, unit='angstrom')
-
-        wavelength = sc.to_unit(wavelength, 'angstrom')
-
-        # Launch direction of the scattered neutron (see calculate_q_from_nexus_positions)
-        launch = list(P)
-        if not self.no_gravity:
-            path = sc.sqrt(P[0]**2 + P[1]**2 + P[2]**2)
-            t = path / (h_over_m / sc.to_unit(wavelength, 'm'))
-            half_t2 = 0.5 * t**2
-            g = self.detector.gravity_acceleration_vector
-            launch = [P[i] - sc.scalar(g[i], unit='m/s**2') * half_t2 for i in range(3)]
-        norm = sc.sqrt(launch[0]**2 + launch[1]**2 + launch[2]**2)
-
-        wavenumber = 2.0 * np.pi / wavelength
-        u_in = self.calculate_incident_direction()
-        Qx = (launch[0] / norm - u_in[0]) * wavenumber
-        Qy = (launch[1] / norm - u_in[1]) * wavenumber
-        Qz = (launch[2] / norm - u_in[2]) * wavenumber
-
-        if scipp_da.bins is not None:
-            scipp_da.bins.coords['Qx'] = Qx
-            scipp_da.bins.coords['Qy'] = Qy
-            scipp_da.bins.coords['Qz'] = Qz
-        else:
-            scipp_da.coords['Qx'] = Qx
-            scipp_da.coords['Qy'] = Qy
-            scipp_da.coords['Qz'] = Qz
-
-        return scipp_da
+            da = da.assign_coords(wavelength=sc.scalar(float(self.wavelength_selected), unit='angstrom'))
+        return gisans_graph.to_gisans(da, ('Qx', 'Qy', 'Qz'))
 
     def calculate_pixel_hit(
         self,

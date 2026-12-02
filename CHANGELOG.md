@@ -210,6 +210,16 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- One definition of the reduction geometry: the new module `gisans_graph` (a scipp coordinate-transformation graph
+  on top of scippneutron's beamline graph and time-of-flight conversion: launch direction with the gravity drop,
+  sample frame from the surface normal, alpha_i, alpha_f, phi_f, Qx/Qy/Qz) is now the only implementation behind
+  `Instrument.calculate_q_from_nexus_positions`, `calculate_exit_angles_from_nexus_positions`, `compute_q_scipp` and
+  `get_q_pixel_limits` (before: the same formulas in numpy and in scipp arithmetic). No option changes. Numbers: the
+  same to < 1e-10 relative (all detector pixels of every instrument, orientations, beam angles, gravity on/off,
+  WFM); every Q-bin assignment, mask and histogram identical except one (pixel, TOF bin) cell of 19.5 million in
+  a SANS2D slice (see the next item). The physical constant h/m_n is now scipp's CODATA value everywhere in the
+  reduction: in the gravity drop of the Q conversion (before 3956.034012, 1.5e-9 relative off) and in the TOF ->
+  wavelength conversion of the `mg_fit` wavelength slices, which now equals that of `mg_plot` and scippneutron.
 - Default parallelism of `mg_run`, `mg_fit` and `mg_cluster_worker`: without `--bornagain_number_of_threads`, every
   process of a parallel run uses one BornAgain thread (before: BornAgain's default, all hardware threads in every
   process, which oversubscribed the cores); with `--no_parallel` or a single process BornAgain keeps its default. On

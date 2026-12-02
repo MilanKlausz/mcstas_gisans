@@ -23,7 +23,7 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .particle_calculations import V2L
+from .gisans_graph import H_OVER_MN
 
 # Relative margin of the TOF limits of the MCPL input (mcpl_tof_limits): the MCPL file is filtered with the TOF range
 # of the slices widened by this fraction on both sides, for the moderator emission time and an MCPL plane upstream of
@@ -36,13 +36,14 @@ REACH_RELATIVE_MARGIN = 0.005
 
 
 def tof_to_wavelength(tof, path_length):
-    """Wavelength [Angstrom] of a neutron with time of flight tof [s] over path_length [m]."""
-    return V2L * np.asarray(tof, dtype=np.float64) / path_length
+    """Wavelength [Angstrom] of a neutron with time of flight tof [s] over path_length [m] (h / m_n of scipp, as the
+    time-of-flight conversion of scippneutron and gisans_graph)."""
+    return H_OVER_MN * np.asarray(tof, dtype=np.float64) / path_length
 
 
 def wavelength_to_tof(wavelength, path_length):
     """Time of flight [s] of a neutron of wavelength [Angstrom] over path_length [m]."""
-    return np.asarray(wavelength, dtype=np.float64) * path_length / V2L
+    return np.asarray(wavelength, dtype=np.float64) * path_length / H_OVER_MN
 
 
 @dataclass
@@ -285,7 +286,7 @@ def particles_reaching_slices(particles: np.ndarray, instrument, slices: Sequenc
     Boolean array: which of the preconditioned particles (BornAgain frame, columns p, x, y, z, vx, vy, vz, w, t, ...)
     can be detected in a TOF bin of one of the slices. A neutron at x (along the beam; 0 on the sample surface) with
     time t and speed v reaches a pixel at distance d from the sample after the path d - x, so it is detected at the
-    wavelength lambda = V2L (t + (d - x) / v) / (L1 + d); d ranges from the sample-detector distance to the most
+    wavelength lambda = (h / m_n) (t + (d - x) / v) / (L1 + d); d ranges from the sample-detector distance to the most
     distant pixel centre. The neutron is kept if this range, widened by relative_margin, overlaps the reach_range of a
     slice (the wavelengths of the edges of its TOF bins).
     """
@@ -296,7 +297,7 @@ def particles_reaching_slices(particles: np.ndarray, instrument, slices: Sequenc
     v = np.sqrt(vx**2 + vy**2 + vz**2)
     _, path_lengths = pixel_path_lengths(instrument, source_sample_distance)
     distances = (instrument.sample_detector_distance, float(path_lengths.max()) - source_sample_distance)
-    wavelengths = np.array([V2L * (t + (d - x) / v) / (source_sample_distance + d) for d in distances])
+    wavelengths = np.array([H_OVER_MN * (t + (d - x) / v) / (source_sample_distance + d) for d in distances])
     low = wavelengths.min(axis=0) * (1.0 - relative_margin)
     high = wavelengths.max(axis=0) * (1.0 + relative_margin)
     keep = np.zeros(len(particles), dtype=bool)
