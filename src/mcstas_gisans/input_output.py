@@ -212,23 +212,30 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
         # TOF events: NeXus NXevent_data file (event_nexus; review C-01)
         from .event_nexus import write_tof_events
         temp_files = result['temp_h5_paths']  # a simulation result (run._merge_results), not a chunk result
-        parts = {'detector_id': [], 'tof': [], 'weight': []}
+        # one array per column for all chunks, filled chunk by chunk (no second copy)
+        sizes = []
+        for tf in temp_files:
+            with h5py.File(tf, 'r') as fin:
+                sizes.append(fin['detector_id'].shape[0] if 'detector_id' in fin else 0)
+        columns = {'detector_id': np.empty(sum(sizes), dtype=np.int32), 'tof': np.empty(sum(sizes)),
+                   'weight': np.empty(sum(sizes))}
+        start = 0
         try:
-            for tf in temp_files:
-                with h5py.File(tf, 'r') as fin:
-                    if 'detector_id' in fin:
-                        for column in parts:
-                            parts[column].append(np.asarray(fin[column][()]))
+            for tf, n in zip(temp_files, sizes):
+                if n:
+                    with h5py.File(tf, 'r') as fin:
+                        for column, values in columns.items():
+                            fin[column].read_direct(values, dest_sel=np.s_[start:start + n])
+                start += n
         finally:
             for tf in temp_files:
                 if os.path.exists(tf):
                     os.remove(tf)
-        columns = {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in parts.items()}
         base = savename[:-3] if savename.endswith('.h5') else (savename[:-4] if savename.endswith('.nxs') else savename)
         final_nxs = f"{base}.nxs"
         metadata = {'instrument': instrument_metadata, 'sample': sample_metadata, 'provenance': provenance_metadata,
                     'mcpl': dict(mcpl_group) if mcpl_group is not None else None}
-        write_tof_events(final_nxs, columns['detector_id'].astype(np.int64), columns['tof'], columns['weight'],
+        write_tof_events(final_nxs, columns['detector_id'], columns['tof'], columns['weight'],
                          inst.detector.get_pixel_positions(inst.sample_detector_distance),
                          inst.nominal_source_sample_distance, str(params['instrument_name']), metadata,
                          sample_name=str(args.model))

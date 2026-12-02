@@ -211,7 +211,9 @@ the processes take the chunks the same way). Every neutron gets its random
 numbers from its global index, so the result is the same as on one node with the same ``--seed``: the same loss,
 the same fit, and an unfinished fit can be continued with another number of nodes. If a worker node fails, its chunks
 are processed by the other nodes. The coordinator writes its address and a random key to ``--cluster_address_file``
-(a file on a shared file system, readable only by you), where the workers find it; it removes the file at the end.
+(a file on a shared file system, readable only by you), where the workers find it; it removes the file at the end. For a
+time-of-flight instrument, ``mg_run`` writes the detected events of all nodes into a directory next to the output file
+(``--savename``), which must therefore be on a shared file system too (it is removed at the end).
 
 With Differential Evolution, ``mg_fit --de_parallel`` simulates all members of a generation together (one pool of
 chunks for the whole generation), so that the nodes do not wait at the end of every evaluation. Measured on LUMI

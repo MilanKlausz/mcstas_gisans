@@ -20,8 +20,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   the processes of all nodes of a job pull as they become free (TCP between the nodes, authenticated with a random
   key; the simulation parameters go to every node once per simulation). Every neutron is seeded by its global
   index, so the results equal those of a single node with the same `--seed`; a fit continued on another number of
-  nodes goes on from its cache. A failing worker node's chunks are processed by the other nodes. Not supported:
-  TOF event files (TOF without `--wavelength_slice`). See the DMSC cluster page.
+  nodes goes on from its cache. A failing worker node's chunks are processed by the other nodes. TOF event output
+  (`mg_run` of a TOF instrument) works on several nodes too: the event chunks go to a directory next to the output
+  file, which must be on a filesystem shared by the nodes. See the DMSC cluster page.
 - `mg_fit --de_parallel`: population-parallel Differential Evolution. All members of a generation are simulated
   together (scipy's "deferred" updating), their neutrons in one pool of chunks on all processes and nodes, so many
   nodes stay busy. Its trial points differ from the default ("immediate" updating), so it is a different, equally
@@ -210,6 +211,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- TOF event output of `mg_run`: the processes write their event chunks into a hidden directory next to the output
+  file (`.<savename>_events_*`, removed at the end, also when the run fails) instead of the system temporary
+  directory; the main process reads them into one array per column (no second copy). This makes TOF event output
+  possible on several nodes (`--cluster_nodes`, output on a shared filesystem); a run killed by the system leaves
+  its chunks in that directory, next to the output, not in /tmp.
 - TOF output of `mg_run`: the detected events are written as a NeXus file (`.nxs`, standard `NXevent_data` in
   `/entry/instrument/detector/events`, pixel offsets, source position, the McStas weight in the extra field
   `event_weight`, the instrument/sample/provenance/MCPL metadata in `/entry/mcstas_gisans`), readable by
@@ -365,8 +371,6 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 ### Fixed
 - `mg_cluster_worker` stopped at once with `ConnectionRefusedError` when the address file was left by an earlier
   (killed) run; it now waits for the coordinator of the new run until `--wait_timeout`.
-- `mg_run` with a TOF instrument (event output) and `--cluster_nodes` > 1 is refused when the options are parsed,
-  not after the worker nodes have connected.
 - `fit_summary.csv` is replaced atomically after every evaluation (a fit killed while writing it could leave a
   truncated table); leftover temporary files of a killed fit are removed at the next start.
 - `pytest` from the repository root no longer collects scripts from local scratch folders (`testpaths`).

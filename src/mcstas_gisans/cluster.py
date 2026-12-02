@@ -19,8 +19,8 @@ chunks until the coordinator closes the connection. In a Slurm job with N nodes:
     mg_fit ... --parallel_processes 112 --cluster_nodes $SLURM_NNODES --cluster_address_file ADDR
 
 If a worker node fails, its unfinished chunks are given to the other nodes (the run goes on with fewer nodes).
-Not supported: time-of-flight event files (TOF instruments without --wavelength_slice), whose temporary files would
-stay on the worker nodes.
+Time-of-flight event output (mg_run for a TOF instrument): every process writes its event chunks into the event
+directory of the run next to the output file, so the output (--savename) must be on a filesystem shared by all nodes.
 """
 import json
 import os

@@ -353,3 +353,20 @@ def test_macos_counts_performance_cores(monkeypatch):
     assert hardware.get_available_cores() == 10
     del values['hw.perflevel0.physicalcpu']  # e.g. an Intel Mac: KeyError like a failing sysctl
     assert hardware.get_available_cores() == 14
+
+
+def test_event_directory_is_removed_with_its_chunk_files(tmp_path):
+    """mg_run removes the event directory of a TOF run (review C-02), also after a failure; only chunk files."""
+    from mcstas_gisans.run import _remove_event_dir
+    event_dir = tmp_path / '.out_events_x'
+    event_dir.mkdir()
+    for i in range(3):
+        (event_dir / f'chunk_{i}.h5').write_bytes(b'x')
+    _remove_event_dir(str(event_dir))
+    assert not event_dir.exists()
+    # a foreign file is not deleted (the directory then stays, with a warning)
+    event_dir.mkdir()
+    (event_dir / 'chunk_1.h5').write_bytes(b'x')
+    (event_dir / 'other.txt').write_text('keep')
+    _remove_event_dir(str(event_dir))
+    assert (event_dir / 'other.txt').exists() and not (event_dir / 'chunk_1.h5').exists()

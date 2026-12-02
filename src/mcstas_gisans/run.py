@@ -414,8 +414,14 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             tof_hist_weights_squared = np.zeros(tof_hist_shape, dtype=np.float64)
         else:
             import h5py
-            # unique file per call: a pool worker may process more than one batch
-            fd, h5_temp_path = tempfile.mkstemp(prefix='mcstas_gisans_events_', suffix='.h5')
+            # unique file per call (a pool worker may process more than one batch), in the event directory of the run
+            # (next to the output file, so on a cluster every node writes to the shared filesystem; review C-02)
+            event_dir = params.get('event_dir')
+            if event_dir is not None and not os.path.isdir(event_dir):
+                import socket
+                raise FileNotFoundError(f"The event directory of the run, {event_dir}, does not exist on {socket.gethostname()}: "
+                                        f"with --cluster_nodes the output (--savename) must be on a filesystem shared by all nodes.")
+            fd, h5_temp_path = tempfile.mkstemp(prefix='chunk_', suffix='.h5', dir=event_dir)
             os.close(fd)
 
             event_buffer = {
@@ -638,9 +644,10 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
     coordinator = get_coordinator()
     n_members = len(params_list)
     if coordinator is not None:
-        if any(p['instrument'].is_tof_instrument and p.get('tof_bin_edges') is None for p in params_list):
-            raise ValueError("--cluster_nodes: TOF event files are not supported on several nodes (the temporary event "
-                             "files would stay on the worker nodes); use one node, or mg_fit with --wavelength_slice.")
+        if any(p['instrument'].is_tof_instrument and p.get('tof_bin_edges') is None and p.get('event_dir') is None
+               for p in params_list):
+            raise ValueError("--cluster_nodes: TOF events need an event directory on a shared filesystem (params['event_dir'], "
+                             "set by mg_run next to the output file).")
         total_processes = coordinator.total_processes
     else:
         total_processes = process_number = max(1, int(process_number))
@@ -747,13 +754,35 @@ def main() -> None:
     from .cluster import setup_from_args
     setup_from_args(args)  # --cluster_nodes > 1: wait for the worker nodes
 
-    if args.no_parallel:
-        result = simulate_in_this_process(particles, params)
-    else:
-        process_number = args.parallel_processes if args.parallel_processes else default_process_count()
-        result = process_particles_parallelly(particles, params, process_number, getattr(args, 'chunks_per_process', 4))
+    event_dir = None
+    if params['instrument'].is_tof_instrument and params.get('tof_bin_edges') is None:
+        # the event chunks of the processes (of all nodes) go to a directory next to the output file (review C-02); it
+        # is removed when the output is written, and also if the run fails
+        output_dir = os.path.dirname(os.path.abspath(savename))
+        event_dir = tempfile.mkdtemp(prefix=f".{os.path.basename(savename)}_events_", dir=output_dir)
+        params['event_dir'] = event_dir
+    try:
+        if args.no_parallel:
+            result = simulate_in_this_process(particles, params)
+        else:
+            process_number = args.parallel_processes if args.parallel_processes else default_process_count()
+            result = process_particles_parallelly(particles, params, process_number, getattr(args, 'chunks_per_process', 4))
 
-    save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata, getattr(args, 'temp_read_chunk_size', 1000000))
+        save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata, getattr(args, 'temp_read_chunk_size', 1000000))
+    finally:
+        if event_dir is not None:
+            _remove_event_dir(event_dir)
+
+
+def _remove_event_dir(event_dir: str) -> None:
+    """Remove the event directory of a run with the chunk files in it (only files this run created: chunk_*.h5)."""
+    import glob
+    for path in glob.glob(os.path.join(event_dir, 'chunk_*.h5')):
+        os.remove(path)
+    try:
+        os.rmdir(event_dir)
+    except OSError as error:
+        print(f"WARNING: could not remove the event directory {event_dir}: {error}")
 
 if __name__=='__main__':
     main()

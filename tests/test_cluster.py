@@ -264,25 +264,67 @@ def test_cluster_options():
         sys.argv = argv
 
 
-def test_tof_event_output_on_several_nodes_is_refused_by_the_parser(capsys):
-    """TOF event output (mg_run, or mg_fit without --wavelength_slice) cannot run on several nodes: refused when the
-    options are parsed, before any worker waits for a coordinator (review E-05); TOF histograms (--wavelength_slice) and
-    one node are allowed."""
+def _events_of(result):
+    import h5py
+    columns = {k: [] for k in ('detector_id', 'tof', 'weight')}
+    paths = result['temp_h5_paths'] if 'temp_h5_paths' in result else [result['temp_h5_path']]  # simulation or chunk result
+    for path in paths:
+        with h5py.File(path, 'r') as f:
+            if 'detector_id' in f:
+                for k in columns:
+                    columns[k].append(f[k][()])
+    events = np.stack([np.concatenate(columns[k]) for k in columns], axis=1)
+    return events[np.lexsort(events.T[::-1])]
+
+
+def test_tof_events_on_two_nodes_reproduce_the_single_process_run(tmp_path, localhost):
+    """TOF event output (mg_run of a TOF instrument) on several nodes (review C-02/E-05b): every process writes its
+    event chunks into the event directory of the run (next to the output, on the shared filesystem), and the events
+    equal those of one process."""
+    from mcstas_gisans import cluster
+    from mcstas_gisans.run import process_particles, process_particles_parallelly
+    particles, params = _particles_and_params()
+    params['instrument'].is_tof_instrument = True             # the d22 test setup treated as a TOF instrument
+    params['event_dir'] = str(tmp_path / 'single')
+    os.makedirs(params['event_dir'])
+    sequential = _events_of(process_particles(particles, params))
+    assert len(sequential) > 0
+    params['event_dir'] = str(tmp_path / 'events')
+    os.makedirs(params['event_dir'])
+    address = str(tmp_path / 'address.json')
+    worker = _start_worker(address, 2)
+    try:
+        coordinator = cluster.start_coordinator(2, address, local_processes=2, timeout=60)
+        result = process_particles_parallelly(particles, params, process_number=2)
+        assert all(n.done > 0 for n in coordinator.nodes), "both nodes must have processed chunks"
+    finally:
+        cluster.stop_coordinator()
+        out, code = _finish(worker)
+    assert all(os.path.dirname(p) == params['event_dir'] for p in result['temp_h5_paths'])
+    np.testing.assert_array_equal(_events_of(result), sequential)
+    assert code == 0, out
+
+
+def test_tof_event_output_is_allowed_on_several_nodes(capsys):
+    """Since C-02 the parser accepts TOF event output with --cluster_nodes (it was refused before, review E-05a)."""
     from mcstas_gisans.run_cli import create_argparser, parse_args
-    from mcstas_gisans.fit_cli import create_fit_parser
     tof = ["x.mcpl", "-i", "csns_vsans", "--no_mcpl_filtering", "--no_t0_correction"]
     argv = sys.argv
     try:
         sys.argv = ["run"] + tof + ["--cluster_nodes", "2"]
-        with pytest.raises(SystemExit):
-            parse_args(create_argparser())
-        assert "TOF event output is not supported on several nodes" in capsys.readouterr().err
-        sys.argv = ["run"] + tof + ["--cluster_nodes", "1"]
-        assert parse_args(create_argparser()).cluster_nodes == 1
-        sys.argv = ["fit"] + tof + ["--nxs", "x.nxs", "--cluster_nodes", "2", "--wavelength_slice", "4", "5"]
-        assert parse_args(create_fit_parser()).cluster_nodes == 2
+        assert parse_args(create_argparser()).cluster_nodes == 2
     finally:
         sys.argv = argv
+
+
+def test_a_missing_event_directory_is_reported():
+    """A node that does not see the event directory (output not on a shared filesystem) stops with a clear error."""
+    from mcstas_gisans.run import process_particles
+    particles, params = _particles_and_params(5)
+    params['instrument'].is_tof_instrument = True
+    params['event_dir'] = '/nonexistent/event_dir'
+    with pytest.raises(FileNotFoundError, match='shared by all nodes'):
+        process_particles(particles, params)
 
 
 def test_cluster_options_do_not_change_the_fit_settings():
