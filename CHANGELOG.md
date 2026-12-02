@@ -214,6 +214,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `--cluster_nodes`: the coordinator refuses worker nodes that run another code version (package version and
+  `git describe` of the checkout), and a worker runs only the chunk task of the package, whatever function name it
+  receives.
 - Parallel runs (`mg_run`, `mg_fit`, local and `--cluster_nodes`): the chunk results are summed as they arrive
   instead of being kept until all chunks are done (lower peak memory, important for TOF histograms with many
   processes), always in chunk order, so the results stay bit-identical for a given `--seed`.

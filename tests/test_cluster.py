@@ -360,3 +360,28 @@ def test_only_a_single_process_run_prints_the_particle_counter(capfd):
     process_particles_parallelly(particles, params, process_number=3)
     import re
     assert not re.search(r"^ +\d+/\d+$", capfd.readouterr().out, re.M), "parallel workers must not print particle counters"
+
+
+def test_a_worker_runs_only_the_task_function():
+    """Review E-09: a worker refuses any function but the chunk task, whatever name arrives over the network."""
+    from mcstas_gisans.cluster import _resolve, TASK_FUNCTIONS
+    from mcstas_gisans.run import _process_member_chunk
+    from mcstas_gisans.cluster import _function_name
+    assert _function_name(_process_member_chunk) in TASK_FUNCTIONS
+    assert _resolve(_function_name(_process_member_chunk)) is _process_member_chunk
+    for name in ('mcstas_gisans.input_output:load_scipp_file', 'os:system', 'mcstas_gisans.run:main'):
+        with pytest.raises(ValueError, match='refusing'):
+            _resolve(name)
+
+
+def test_a_worker_with_another_code_version_is_refused(tmp_path, localhost):
+    """Review E-09: the coordinator refuses a worker node whose code version differs (results could differ)."""
+    from mcstas_gisans import cluster
+    address = str(tmp_path / 'address.json')
+    worker = _start_worker(address, 1, code="import mcstas_gisans.cluster as c; c._CODE_VERSION = 'another version'")
+    try:
+        with pytest.raises(RuntimeError, match='another code version'):
+            cluster.start_coordinator(2, address, local_processes=1, timeout=60)
+    finally:
+        cluster.stop_coordinator()
+        _finish(worker)

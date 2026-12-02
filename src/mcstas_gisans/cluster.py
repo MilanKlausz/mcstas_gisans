@@ -201,6 +201,18 @@ class Coordinator:
             self.listener.close()
             raise RuntimeError(f"Cluster: only {len(accepted)} of {n_workers} worker node(s) connected within {timeout:g} s "
                                f"(are the mg_cluster_worker processes started with --address_file {self.address_file}?)")
+        mine = code_version()
+        other = [(hello['host'], hello.get('version')) for _, hello in accepted if hello.get('version') != mine]
+        if other:
+            for conn, _ in accepted:
+                try:
+                    conn.send(('stop', None, None, None))
+                    conn.close()
+                except OSError:
+                    pass
+            self.listener.close()
+            raise RuntimeError(f"Cluster: worker node(s) with another code version than the coordinator ({mine}): " +
+                               ", ".join(f"{h} ({v})" for h, v in other) + ". Run all nodes from the same checkout.")
         for conn, hello in accepted:
             self.nodes.append(_Node(hello['host'], int(hello['processes']), conn))
 
@@ -382,12 +394,39 @@ def setup_from_args(args: Any) -> Optional[Coordinator]:
 
 # ---------------------------------------------------------------------------------------------------------------- worker
 
+#: The functions a worker runs for the coordinator (review E-09: nothing else, whatever arrives over the network).
+TASK_FUNCTIONS = {'mcstas_gisans.run:_process_member_chunk'}
+
+
 def _resolve(func_name: str) -> Callable:
     import importlib
+    if func_name not in TASK_FUNCTIONS:
+        raise ValueError(f"refusing to run {func_name}: a worker runs only {sorted(TASK_FUNCTIONS)}")
     module, name = func_name.split(':')
-    if not module.startswith('mcstas_gisans'):
-        raise ValueError(f"refusing to run {func_name}: only mcstas_gisans functions")
     return getattr(importlib.import_module(module), name)
+
+
+def code_version() -> str:
+    """The version of the code of this process: package version and git describe of the source tree (if a checkout).
+    The coordinator refuses workers with another version (review E-09), whose results could differ."""
+    global _CODE_VERSION
+    if _CODE_VERSION is None:
+        try:
+            from importlib.metadata import version
+            package = version('mcstas_gisans')
+        except Exception:
+            package = 'unknown'
+        try:
+            import subprocess
+            git = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=os.path.dirname(os.path.abspath(__file__)),
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+        except Exception:
+            git = ''
+        _CODE_VERSION = f"{package} {git}".strip()
+    return _CODE_VERSION
+
+
+_CODE_VERSION: Optional[str] = None
 
 
 def _connect_to_coordinator(address_file: str, wait_timeout: float):
@@ -420,7 +459,7 @@ def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -
     closes the connection."""
     t0 = time.time()
     conn, info = _connect_to_coordinator(address_file, wait_timeout)
-    conn.send({'host': socket.gethostname(), 'processes': processes})
+    conn.send({'host': socket.gethostname(), 'processes': processes, 'version': code_version()})
     print(f"mg_cluster_worker on {socket.gethostname()}: connected to {info['host']}:{info['port']} with {processes} "
           f"processes", flush=True)
     pool = ProcessPoolExecutor(max_workers=processes)
