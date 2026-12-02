@@ -210,6 +210,13 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- TOF output of `mg_run`: the detected events are written as a NeXus file (`.nxs`, standard `NXevent_data` in
+  `/entry/instrument/detector/events`, pixel offsets, source position, the McStas weight in the extra field
+  `event_weight`, the instrument/sample/provenance/MCPL metadata in `/entry/mcstas_gisans`), readable by
+  scippnexus, Mantid and NeXus viewers; `mg_plot` reads it with scippnexus (new module `event_nexus`). The scipp
+  `.h5` TOF event output is gone and NOT readable any more: rerun TOF simulations. Same events (checked event by
+  event on SANS2D and CSNS VSANS runs), about half the file size. Measured SANS2D events and simulated events share
+  one in-memory form (binned along `detector_number`). Monochromatic output stays the scipp `.h5`.
 - One definition of the reduction geometry: the new module `gisans_graph` (a scipp coordinate-transformation graph
   on top of scippneutron's beamline graph and time-of-flight conversion: launch direction with the gravity drop,
   sample frame from the surface normal, alpha_i, alpha_f, phi_f, Qx/Qy/Qz) is now the only implementation behind

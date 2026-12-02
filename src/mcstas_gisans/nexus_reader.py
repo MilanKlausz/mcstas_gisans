@@ -191,15 +191,16 @@ def read_sans2d_events(filepath, positions=None):
     """
     Read the rear-detector detection events of a raw ISIS SANS2D NeXus file (raw_data_1/detector_1_events, the
     NXevent_data layout: the spectrum of every event in event_id and its TOF from the proton pulse in
-    event_time_offset [us]) as event data like the TOF output of mg_run: a Scipp DataArray binned by detector_id
-    (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw), events with weight 1 and tof [s].
+    event_time_offset [us]) in the in-memory form of the TOF events of mg_run (event_nexus.tof_events): a scipp
+    DataArray binned by detector_number (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw), events with weight 1
+    and tof [s].
 
     Parameters
     ----------
     filepath : str
         Path to the raw NeXus file.
     positions : ndarray, optional
-        Pixel positions (512 * 120, 3) [m] in the order of detector_id (Detector.get_pixel_positions), attached as the
+        Pixel positions (512 * 120, 3) [m] in the order of detector_number (Detector.get_pixel_positions), attached as the
         'position' coordinate.
     """
     import scipp as sc
@@ -219,16 +220,11 @@ def read_sans2d_events(filepath, positions=None):
     rear = ids // 1000000 == 1
     pixel, row = sans2d_rear_pixel_row(ids[rear])
     n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
-    detector_id = (pixel * n_y + row).astype(np.int32)
-    n = len(detector_id)
-    events = sc.DataArray(
-        data=sc.array(dims=['event'], values=np.ones(n), variances=np.ones(n), unit='counts'),
-        coords={'detector_id': sc.array(dims=['event'], values=detector_id, unit=None),
-                'tof': sc.array(dims=['event'], values=tof[rear], unit='s')})
-    binned = events.bin(detector_id=sc.arange('detector_id', 0, n_x * n_y + 1, unit=None))
-    if positions is not None:
-        binned.coords['position'] = sc.vectors(dims=['detector_id'], values=np.asarray(positions), unit='m')
-    return binned
+    from .event_nexus import tof_events
+    pixel_number = (pixel * n_y + row).astype(np.int32)
+    if positions is None:
+        positions = np.full((n_x * n_y, 3), np.nan)
+    return tof_events(pixel_number, tof[rear], None, positions)
 
 
 def read_sans2d_raw(filepath):

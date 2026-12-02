@@ -6,8 +6,8 @@ from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_
 
 
 def create_argparser():
-    parser = argparse.ArgumentParser(description = 'Plot simulated detector images (.h5 files from mg_run) and measured NeXus data in Q.')
-    parser.add_argument('-f', '--filename', nargs = '*', help = 'Input filename[s].')
+    parser = argparse.ArgumentParser(description = 'Plot simulated detector images (.h5 files) and TOF events (.nxs files) from mg_run and measured NeXus data in Q.')
+    parser.add_argument('-f', '--filename', nargs = '*', help = 'Simulation file[s] of mg_run / mg_fit: .h5 (monochromatic detector images) or .nxs (TOF events).')
     parser.add_argument('-l', '--label', nargs = '*', help = 'Label for input[s].')
     parser.add_argument('-s', '--savename', default='qPlot', required=False, help = 'Output image filename.')
     parser.add_argument('--pdf', action='store_true', help = 'Export figure as pdf.')

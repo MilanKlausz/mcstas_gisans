@@ -1,9 +1,14 @@
 ====================
-Scipp Output Format
+Output Format
 ====================
 
-The ``mcstas_gisans`` simulation output is a nested **Scipp DataGroup** saved as HDF5 (``.h5``). 
-This architecture ensures that regardless of whether the simulation is Time-of-Flight (TOF) or monochromatic (non-TOF), the metadata layout is the same, and the file records everything needed to interpret and reproduce the simulation.
+``mg_run`` writes one of two files, with the same metadata, which record everything needed to interpret and
+reproduce the simulation:
+
+* **Monochromatic** instruments (e.g. D22): a nested **Scipp DataGroup** saved as HDF5 (``.h5``), described below.
+* **Time-of-flight** instruments (e.g. SANS2D, CSNS VSANS): a **NeXus** file (``.nxs``) with the detected events in
+  the standard ``NXevent_data`` layout (section 6), readable by ``scippnexus``, Mantid and NeXus viewers.
+  ``mg_plot`` reads it into the same structure as below (``data`` binned by ``detector_number``).
 
 Below is an overview of the output hierarchy and the purpose of each data block.
 
@@ -24,7 +29,7 @@ The simulated detector image is stored in a ``sc.DataArray`` with one entry per 
 * ``data``: the sum of the statistical weights of the simulated rays that hit the pixel. The MCPL weights are intensities (neutrons per second), so the values are **rates** (the unit is labelled ``counts``); ``mg_plot``/``mg_fit`` multiply them by ``--experiment_time`` to get expected counts. The variances are the Monte Carlo variances (sum of the squared weights), **not** Poisson counting variances.
 
   * **Non-TOF** instruments: one value per pixel.
-  * **TOF** instruments: *binned* (event-mode) data, one bin per pixel holding the individual weighted events with their ``tof`` coordinate (seconds, T0-corrected time of flight from the source to the detector). Nothing is histogrammed in TOF at save time, so the wavelength can be sliced later (``mg_plot --wavelength_slice``); the file size scales with the number of events (particles × outgoing directions that hit the detector).
+  * **TOF** instruments (in memory, after reading the ``.nxs`` file): *binned* (event-mode) data along ``detector_number``, one bin per pixel holding the individual weighted events with their ``tof`` coordinate (seconds, T0-corrected time of flight from the source to the detector). Nothing is histogrammed in TOF at save time, so the wavelength can be sliced later (``mg_plot --wavelength_slice``); the file size scales with the number of events (particles × outgoing directions that hit the detector). Measured SANS2D events are read into the same form.
 
 * ``coords['position']`` (vectors, m): the NeXus-frame position of each pixel centre relative to the sample, including the detector offset. The pixels are ordered with x (NeXus) as the slow and y as the fast index: ``data.values.reshape(pixels_x, pixels_y)``.
 * ``detector_id`` is a dimension without a coordinate for non-TOF data; for TOF data it is the bin-edge coordinate of the event binning.
@@ -73,3 +78,33 @@ The exact software versions and command-line execution state used to generate th
 * ``mcstas_gisans_git_commit`` (scalar string): ``git describe`` of the source tree when run from a git checkout (``-dirty`` if it had uncommitted changes).
 * ``mcpl_version`` (scalar string): The version of the underlying MCPL library.
 * ``timestamp`` (scalar string): The ISO 8601 timestamp of when the simulation was executed.
+
+6. The TOF event file (``.nxs``)
+--------------------------------
+NeXus classes are given by the ``NX_class`` attributes; positions are in the NeXus/McStas lab frame (x horizontal to
+the left looking along the beam, y up, z along the beam), relative to the sample.
+
+.. code-block:: text
+
+    /entry                         NXentry
+      /instrument                  NXinstrument: name
+        /source                    NXsource: depends_on -> transformations/translation (-L1 along z)
+        /detector                  NXdetector: detector_number, x/y/z_pixel_offset [m], depends_on = '.'
+          /events                  NXevent_data: event_id (pixel), event_time_offset [s] (McStas time since the
+                                   source pulse, float64), event_time_zero [ns] (one pulse), event_index,
+                                   event_weight [counts]
+      /sample                      NXsample: name (the BornAgain model)
+      /mcstas_gisans               NXcollection: instrument, sample, provenance, mcpl (as sections 2-5)
+
+``event_weight`` is **not** a NeXus field: it is the McStas weight of each event (a rate; its Monte Carlo variance is
+its square). Measured events have no weights. The events are sorted by pixel (``event_id``). No NeXus application
+definition exists for grazing incidence, so the GISANS geometry (incident angle, sample orientation, beam angle) is in
+``/entry/mcstas_gisans/instrument``, not in invented standard fields. Reading it with ``scippnexus``:
+
+.. code-block:: python
+
+    import scippnexus as snx
+    with snx.File('simulation.nxs') as f:
+        events = f['entry/instrument/detector'][()]['events']   # binned by detector_number, unit weights
+    from mcstas_gisans.event_nexus import load_tof_events
+    dg = load_tof_events('simulation.nxs')                       # with the McStas weights and the metadata

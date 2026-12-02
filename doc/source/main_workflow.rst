@@ -34,7 +34,7 @@ The outgoing rays are transformed back into the NeXus (laboratory) frame and pro
 
 Output Data
 ~~~~~~~~~~~
-The result is a **detector image**: a Scipp HDF5 file (``.h5``, see :doc:`scipp_output_format`) with the simulated intensity (a rate, with Monte Carlo variances) per detector pixel, together with the full instrument, sample and provenance metadata. Q is calculated afterwards from the pixels, exactly as for a measurement.
+The result is a **detector image**: a Scipp HDF5 file (``.h5``, see :doc:`scipp_output_format`) with the simulated intensity (a rate, with Monte Carlo variances) per detector pixel, together with the full instrument, sample and provenance metadata. For time-of-flight instruments it is the list of detected events (pixel, time of flight, weight) in a NeXus ``NXevent_data`` file (``.nxs``). Q is calculated afterwards from the pixels, exactly as for a measurement.
 
 - For non-TOF simulations: one value per pixel.
 - For TOF simulations: the individual events with their time of flight, per pixel, so the wavelength range can be chosen when plotting.

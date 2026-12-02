@@ -116,7 +116,9 @@ def load_scipp_file(filename: str) -> Any:
 
 def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], result: Dict[str, Any], args: Any, mcpl_metadata: Any = None, chunk_size: int = 1000000) -> None:
     """
-    Saves the output of a McStas-GISANS simulation as a Scipp DataGroup container.
+    Save the output of a simulation: monochromatic instruments as a scipp DataGroup (.h5: the pixel histogram with
+    the instrument, sample, provenance and MCPL metadata), TOF instruments as a NeXus NXevent_data file (.nxs,
+    event_nexus.write_tof_events, the same metadata in /entry/mcstas_gisans).
     """
     import h5py
     import os
@@ -207,61 +209,38 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
     }
 
     if inst.is_tof_instrument:
-        final_h5 = savename if savename.endswith('.h5') else f"{savename}.h5"
+        # TOF events: NeXus NXevent_data file (event_nexus; review C-01)
+        from .event_nexus import write_tof_events
         temp_files = result['temp_h5_paths']  # a simulation result (run._merge_results), not a chunk result
-
-        total_events = 0
-        for tf in temp_files:
-            with h5py.File(tf, 'r') as fin:
-                if 'detector_id' in fin:
-                    total_events += fin['detector_id'].shape[0]
-
-        det_ids = np.empty(total_events, dtype=np.int32)
-        tofs = np.empty(total_events, dtype=np.float64)
-        weights = np.empty(total_events, dtype=np.float64)
-
-        current_idx = 0
-        for tf in temp_files:
-            try:
+        parts = {'detector_id': [], 'tof': [], 'weight': []}
+        try:
+            for tf in temp_files:
                 with h5py.File(tf, 'r') as fin:
                     if 'detector_id' in fin:
-                        n = fin['detector_id'].shape[0]
-                        hits_processed = 0
-                        while hits_processed < n:
-                            c = min(chunk_size, n - hits_processed)
-                            det_ids[current_idx:current_idx+c] = fin['detector_id'][hits_processed:hits_processed+c]
-                            tofs[current_idx:current_idx+c] = fin['tof'][hits_processed:hits_processed+c]
-                            weights[current_idx:current_idx+c] = fin['weight'][hits_processed:hits_processed+c]
-                            hits_processed += c
-                            current_idx += c
-            finally:
+                        for column in parts:
+                            parts[column].append(np.asarray(fin[column][()]))
+        finally:
+            for tf in temp_files:
                 if os.path.exists(tf):
                     os.remove(tf)
-
-        da = sc.DataArray(
-            data=sc.array(dims=['event'], values=weights, variances=weights**2, unit='counts'),
-            coords={
-                'detector_id': sc.array(dims=['event'], values=det_ids, unit=None),
-                'tof': sc.array(dims=['event'], values=tofs, unit='s')
-            }
-        )
-
-        num_pixels = inst.detector.pixels_x_nexus * inst.detector.pixels_y_nexus
-        binned = da.bin(detector_id=sc.arange('detector_id', 0, num_pixels + 1, unit=None))
-        positions = inst.detector.get_pixel_positions(inst.sample_detector_distance)
-        binned.coords['position'] = sc.vectors(dims=['detector_id'], values=positions, unit='m')
-        
-        main_data = binned
-    else:
-        num_pixels = inst.detector.pixels_x_nexus * inst.detector.pixels_y_nexus
-        positions = inst.detector.get_pixel_positions(inst.sample_detector_distance)
-        coords = {
-            'position': sc.vectors(dims=['detector_id'], values=positions, unit='m'),
-        }
-        main_data = sc.DataArray(
-            data=sc.array(dims=['detector_id'], values=result['pixelHist'].flatten(), variances=result['pixelHistWeightsSquared'].flatten(), unit='counts'),
-            coords=coords
-        )
+        columns = {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in parts.items()}
+        base = savename[:-3] if savename.endswith('.h5') else (savename[:-4] if savename.endswith('.nxs') else savename)
+        final_nxs = f"{base}.nxs"
+        metadata = {'instrument': instrument_metadata, 'sample': sample_metadata, 'provenance': provenance_metadata,
+                    'mcpl': dict(mcpl_group) if mcpl_group is not None else None}
+        write_tof_events(final_nxs, columns['detector_id'].astype(np.int64), columns['tof'], columns['weight'],
+                         inst.detector.get_pixel_positions(inst.sample_detector_distance),
+                         inst.nominal_source_sample_distance, str(params['instrument_name']), metadata,
+                         sample_name=str(args.model))
+        print(f"Created {final_nxs} (NeXus NXevent_data, {len(columns['tof'])} events, sum of weights "
+              f"{float(np.sum(columns['weight'])):.6g})")
+        return
+    # monochromatic instruments: the pixel histogram as a scipp DataGroup (.h5)
+    positions = inst.detector.get_pixel_positions(inst.sample_detector_distance)
+    main_data = sc.DataArray(
+        data=sc.array(dims=['detector_id'], values=result['pixelHist'].flatten(), variances=result['pixelHistWeightsSquared'].flatten(), unit='counts'),
+        coords={'position': sc.vectors(dims=['detector_id'], values=positions, unit='m')}
+    )
 
     # Assemble final DataGroup
     dataset_dict = {
@@ -278,5 +257,4 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
     final_h5 = savename if savename.endswith('.h5') else f"{savename}.h5"
     sc.io.hdf5.save_hdf5(dataset, final_h5)
     print(f"Created {final_h5} (Scipp DataGroup Format)")
-    if not inst.is_tof_instrument:
-        print("Sum intensity in the scipp pixel-histogram: ", np.sum(result['pixelHist']))
+    print("Sum intensity in the scipp pixel-histogram: ", np.sum(result['pixelHist']))

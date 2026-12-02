@@ -22,8 +22,9 @@ def create_argparser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         description="Calculate DWBA GISANS scattering from a McStas MCPL output. "
-                    "The output of the script is a .h5 Scipp file (or files) containing the "
-                    "derived Q values (or spatial grid/TOF events for plotting). "
+                    "The output is a scipp HDF5 file (.h5) with the simulated detector image for "
+                    "monochromatic instruments, or a NeXus NXevent_data file (.nxs) with the detected "
+                    "events for time-of-flight instruments. "
                     "Use the mg_plot script to visualize the results.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
@@ -57,7 +58,7 @@ def create_argparser() -> argparse.ArgumentParser:
     bornagainGroup.add_argument('--specular', default='none', choices=['none', 'include_specular', 'specular_simulation'], type=str.lower, help="Control specular reflection in the simulation. NONE: Disables specular beam intensity in the GISAS ScatteringSimulation (setIncludeSpecular(False)). INCLUDE_SPECULAR: Adds specular beam intensity to the GISAS ScatteringSimulation (setIncludeSpecular(True)): BornAgain puts the reflectivity into the outgoing-direction bin containing the specular direction, replacing the diffuse intensity of that bin, so the specular spot is smeared over one grid bin. SPECULAR_SIMULATION: the reflectivity from a separate SpecularSimulation (with the same average-material, polarisation and analyzer options) as one extra ray per particle hitting the sample, in the exact mirror direction: the specular spot keeps the shape of the beam, independent of the grid (recommended).")
     bornagainGroup.add_argument('--bornagain_number_of_threads', type=int, default=None, help='Number of internal threads of BornAgain in each process. Default: 1 when the neutrons are processed by parallel processes (so that processes x threads does not exceed the CPU cores), BornAgain\'s own default (all hardware threads) with --no_parallel or a single process. On nodes with many cores a few threads per process (2-4) can be faster.')
     
-    outputGroup = parser.add_argument_group('Output', 'Control the generated outputs. The simulated detector image (with Monte Carlo uncertainties) and the metadata are saved in a Scipp HDF5 (.h5) file, loadable with mg_plot.')
+    outputGroup = parser.add_argument_group('Output', 'Control the generated outputs. The simulated detector image (with Monte Carlo uncertainties) and the metadata are saved in a Scipp HDF5 (.h5) file (monochromatic instruments) or the detected events in a NeXus NXevent_data file (.nxs, TOF instruments; the McStas weight of every event in the extra field event_weight), loadable with mg_plot.')
     outputGroup.add_argument('-s', '--savename', default='', required=False, help='Output filename (can be full path).')
     outputGroup.add_argument('--temp_read_chunk_size', type=int, default=1000000, help='Chunk size for reading temporary intermediate files at the end of the simulation (default: 1000000)')
 

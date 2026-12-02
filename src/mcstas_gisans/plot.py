@@ -280,8 +280,14 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
         return datasets, reference
     labels = args.label if args.label else args.filename  # default to filename if no label is provided
     for filename, label in zip(args.filename, labels):
-        if filename.endswith('.h5'):
-            scipp_dg = load_scipp_file(filename)
+        if filename.endswith('.h5') or filename.endswith('.nxs'):
+            if filename.endswith('.nxs'):
+                from .event_nexus import is_tof_events_file, load_tof_events
+                if not is_tof_events_file(filename):
+                    raise ValueError(f"{filename} is not a TOF event file of mg_run (measured NeXus files go with --nxs).")
+                scipp_dg = load_tof_events(filename)
+            else:
+                scipp_dg = load_scipp_file(filename)
             if not (isinstance(scipp_dg, sc.DataGroup) and 'instrument' in scipp_dg):
                 raise ValueError(f"{filename} does not appear to be a valid mcstas_gisans sc.DataGroup output.")
             instrument, params, settings = build_plot_instrument(args, _extract_metadata_from_scipp(scipp_dg), label=filename)
@@ -313,7 +319,7 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
             y_edges = data['yEdges']
             z_edges = data['zEdges']
         else:
-            sys.exit("Unsupported file extension. Only .h5 and .npz files are supported.")
+            sys.exit("Unsupported file extension. Only .h5, .nxs (TOF events) and .npz files are supported.")
 
         if args.experiment_time:
             hist, hist_error = upscale_simple(hist, hist_error, args.experiment_time, args.background)

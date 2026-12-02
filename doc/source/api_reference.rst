@@ -35,6 +35,7 @@ Utilities
    mcstas_gisans.beam_centre_correction
    mcstas_gisans.tof_filtering
    mcstas_gisans.tof_slices
+   mcstas_gisans.event_nexus
    mcstas_gisans.coordinates
    mcstas_gisans.preconditioning
    mcstas_gisans.masking

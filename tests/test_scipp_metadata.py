@@ -190,28 +190,39 @@ def test_save_simulation_results_tof_metadata_and_variance():
 
         save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata=None)
 
-        h5_path = savename + ".h5"
-        assert os.path.exists(h5_path), "The HDF5 file was not created"
+        nxs_path = savename + ".nxs"
+        assert os.path.exists(nxs_path), "The NeXus file was not created"
+        assert not os.path.exists(savename + ".h5")
         # The temp per-worker event file must be cleaned up after consumption
         assert not os.path.exists(temp_h5_path), "Temporary TOF event file was not removed"
 
-        dataset = sc.io.hdf5.load_hdf5(h5_path)
+        from mcstas_gisans.event_nexus import load_tof_events, is_tof_events_file
+        assert is_tof_events_file(nxs_path)
+        dataset = load_tof_events(nxs_path)
 
         assert isinstance(dataset, sc.DataGroup)
         assert 'data' in dataset
         assert 'mcpl' not in dataset, "No mcpl_metadata was given, so no mcpl group should be written"
+        assert dataset['instrument']['name'].value == 'test_tof_instr'
+        assert dataset['instrument']['beam_angle'].value == pytest.approx(1.2)
+        assert dataset['instrument']['beam_angle'].unit == sc.Unit('deg')
+        assert bool(dataset['instrument']['is_tof_instrument'].value) is True
+        assert dataset['sample']['name'].value == 'test_sample_name'
+        assert 'cli_command' in dataset['provenance']
 
         data = dataset['data']
         assert data.bins is not None, "TOF output should be binned event data"
-        assert data.sizes['detector_id'] == 2
+        assert data.sizes['detector_number'] == 2
         assert np.array_equal(data.coords['position'].values, pixel_positions)
+        assert np.array_equal(data.coords['source_position'].value, [0.0, 0.0, -15.0])
 
         summed = data.bins.sum()
         # Pixel 0 got events with weights 2.0 and 4.0; pixel 1 got weight 3.0.
         assert np.allclose(summed.values, [6.0, 3.0])
         # Variance must be sum(weight**2), not sum(weight): 2**2+4**2=20, 3**2=9.
         assert np.allclose(summed.variances, [20.0, 9.0])
-        # every event keeps its own time of flight, in seconds, in its pixel
+        # every event keeps its own time of flight, in seconds, in its pixel (in the order of the simulation)
         assert data.bins.coords['tof'].unit == sc.Unit('s')
-        assert sorted(data['detector_id', 0].values.coords['tof'].values) == [100.0, 150.0]
-        assert list(data['detector_id', 1].values.coords['tof'].values) == [200.0]
+        assert list(data['detector_number', 0].values.coords['tof'].values) == [100.0, 150.0]
+        assert list(data['detector_number', 0].values.values) == [2.0, 4.0]
+        assert list(data['detector_number', 1].values.coords['tof'].values) == [200.0]
