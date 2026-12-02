@@ -608,7 +608,7 @@ square of ``-n`` (the outgoing directions per axis). ``--sampling`` chooses the
 directions for a target noise per pixel (``quick``, the default, ``standard``,
 ``long``) and takes the (effective) number of neutrons into account, so a larger
 MCPL file automatically gets fewer directions per neutron. ``-p`` sets the number of
-parallel processes; with many processes use ``--bornagain_number_of_threads 1``.
+parallel processes, each with one BornAgain thread unless ``--bornagain_number_of_threads`` is given.
 ``--simulate_mask_angle_range`` saves time when much of the detector is masked.
 On a cluster, ``--cluster_nodes`` spreads every simulation over several nodes of a job with the same results
 (about 6.5x faster on 8 nodes; see the DMSC cluster page). With Differential Evolution, ``--de_parallel``

@@ -7,10 +7,23 @@ import sys
 import subprocess
 import multiprocessing
 
+def _macos_performance_cores():
+    """Physical performance cores on macOS (hw.perflevel0.physicalcpu: Apple silicon has performance and efficiency
+    cores, and long parallel runs on the efficiency cores slow every process down); all physical cores where the
+    machine has one kind only (hw.physicalcpu, e.g. Intel Macs)."""
+    for key in ('hw.perflevel0.physicalcpu', 'hw.physicalcpu'):
+        try:
+            return int(subprocess.check_output(['sysctl', '-n', key], stderr=subprocess.DEVNULL).strip())
+        except Exception:
+            continue
+    raise RuntimeError("sysctl gave no core count")
+
+
 def get_available_cores():
     """
     Intelligently determines the number of available physical cores,
     respecting SLURM allocations and ignoring hyperthreads when possible.
+    On macOS only the performance cores are counted (review E-01).
     """
     # 1. Check SLURM allocation first
     if "SLURM_CPUS_PER_TASK" in os.environ:
@@ -25,7 +38,7 @@ def get_available_cores():
     physical_cores = None
     try:
         if sys.platform == 'darwin':
-            physical_cores = int(subprocess.check_output(['sysctl', '-n', 'hw.physicalcpu']).strip())
+            physical_cores = _macos_performance_cores()
         elif sys.platform == 'linux':
             core_info = set()
             with open('/proc/cpuinfo', 'r') as f:
@@ -56,3 +69,9 @@ def get_available_cores():
     if allowed_logical_cores:
         return max(1, allowed_logical_cores // 2) # Assume hyperthreading is active on HPC
     return max(1, multiprocessing.cpu_count() // 2)
+
+
+def default_process_count():
+    """The default number of parallel processes (--parallel_processes, mg_cluster_worker --processes): one less than
+    get_available_cores(), leaving one core to the main process."""
+    return max(1, get_available_cores() - 1)

@@ -307,3 +307,49 @@ def test_different_seeds_give_different_monte_carlo_samples(tmp_path):
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+def _threads_in_child(params):
+    from mcstas_gisans.run import bornagain_threads
+    return bornagain_threads(params)
+
+
+def test_bornagain_threads_default_is_one_in_parallel_processes_only():
+    """Review E-01: without --bornagain_number_of_threads, the processes of a parallel run use 1 BornAgain thread,
+    the main process (--no_parallel, a single process) BornAgain's default; an explicit value is always used."""
+    import multiprocessing
+    from mcstas_gisans.run import bornagain_threads, describe_bornagain_threads
+    assert bornagain_threads({'bornagain_number_of_threads': None}) is None
+    assert bornagain_threads({'bornagain_number_of_threads': 4}) == 4
+    with multiprocessing.get_context('spawn').Pool(1) as pool:
+        assert pool.apply(_threads_in_child, ({'bornagain_number_of_threads': None},)) == 1
+        assert pool.apply(_threads_in_child, ({'bornagain_number_of_threads': 3},)) == 3
+    assert "1 (default with parallel processes" in describe_bornagain_threads({'bornagain_number_of_threads': None}, 8)
+    assert "BornAgain's default" in describe_bornagain_threads({'bornagain_number_of_threads': None}, 1)
+    assert "4 (--bornagain_number_of_threads)" in describe_bornagain_threads({'bornagain_number_of_threads': 4}, 8)
+
+
+def test_default_process_count_leaves_one_core(monkeypatch):
+    from mcstas_gisans import hardware
+    monkeypatch.setattr(hardware, 'get_available_cores', lambda: 10)
+    assert hardware.default_process_count() == 9
+    monkeypatch.setattr(hardware, 'get_available_cores', lambda: 1)
+    assert hardware.default_process_count() == 1
+
+
+def test_slurm_cpus_per_task_sets_the_core_count(monkeypatch):
+    from mcstas_gisans import hardware
+    monkeypatch.setenv('SLURM_CPUS_PER_TASK', '112')
+    assert hardware.get_available_cores() == 112
+
+
+def test_macos_counts_performance_cores(monkeypatch):
+    import subprocess
+    import sys
+    from mcstas_gisans import hardware
+    monkeypatch.delenv('SLURM_CPUS_PER_TASK', raising=False)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    values = {'hw.perflevel0.physicalcpu': b'10\n', 'hw.physicalcpu': b'14\n'}
+    monkeypatch.setattr(subprocess, 'check_output', lambda cmd, **kw: values[cmd[-1]])
+    assert hardware.get_available_cores() == 10
+    del values['hw.perflevel0.physicalcpu']  # e.g. an Intel Mac: KeyError like a failing sysctl
+    assert hardware.get_available_cores() == 14

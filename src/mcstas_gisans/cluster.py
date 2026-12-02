@@ -368,8 +368,8 @@ def setup_from_args(args: Any) -> Optional[Coordinator]:
     n_nodes = getattr(args, 'cluster_nodes', 1) or 1
     if n_nodes <= 1:
         return None
-    from .hardware import get_available_cores
-    local = args.parallel_processes if args.parallel_processes else max(1, get_available_cores() - 1)
+    from .hardware import default_process_count
+    local = args.parallel_processes if args.parallel_processes else default_process_count()
     return start_coordinator(n_nodes, getattr(args, 'cluster_address_file', None), local,
                              getattr(args, 'cluster_timeout', 600.0), getattr(args, 'chunks_per_process', 4))
 
@@ -482,7 +482,7 @@ def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -
 def worker_main() -> None:
     """mg_cluster_worker: the worker of one node of a multi-node mg_run / mg_fit (see the module docstring)."""
     import argparse
-    from .hardware import get_available_cores
+    from .hardware import default_process_count
     parser = argparse.ArgumentParser(description="Worker of one node of a multi-node mg_run / mg_fit (--cluster_nodes): "
                                                  "connects to the coordinator named in --address_file and processes its "
                                                  "neutron chunks with a pool of processes.")
@@ -491,7 +491,7 @@ def worker_main() -> None:
                         help='Number of processes on this node (default: number of CPU cores - 1).')
     parser.add_argument('--wait_timeout', type=float, default=600.0, help='Seconds to wait for the address file.')
     args = parser.parse_args()
-    run_worker(args.address_file, args.processes or max(1, get_available_cores() - 1), args.wait_timeout)
+    run_worker(args.address_file, args.processes or default_process_count(), args.wait_timeout)
 
 
 if __name__ == '__main__':

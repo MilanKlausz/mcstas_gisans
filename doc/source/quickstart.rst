@@ -95,9 +95,9 @@ built-in ``silica_100nm_air`` model of the sample and the settings of the measur
   (see :doc:`known_issues`).
 
 The number of outgoing directions per neutron is chosen by the ``quick`` sampling preset (see :ref:`sampling_presets`);
-the run takes a few minutes on a laptop. By default, ``mg_run`` starts one process per CPU core, and BornAgain starts
-its own threads in each of them; on a laptop, ``--parallel_processes 4 --bornagain_number_of_threads 1`` keeps the
-computer responsive.
+the run takes a few minutes on a laptop. By default, ``mg_run`` starts one process per physical CPU core minus one
+(performance cores on Apple silicon), each running BornAgain with one thread; ``--parallel_processes 4`` keeps a laptop
+more responsive.
 
 This saves the simulated detector image as ``paper_sim.h5`` in your current directory.
 

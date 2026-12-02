@@ -19,7 +19,7 @@ import numpy as np
 import bornagain as ba
 from bornagain import deg, angstrom
 
-from .hardware import get_available_cores
+from .hardware import get_available_cores, default_process_count
 from .input_output import get_particles, save_simulation_results_as_scipp
 from .preconditioning import precondition
 from .tof_filtering import get_tof_filtering_limits
@@ -264,7 +264,7 @@ def _execute_bornagain_simulation(
     )
     sim.options().setUseAvgMaterials(params.get('use_avg_materials', True))
     sim.options().setIncludeSpecular(params.get('specular') == 'include_specular')
-    bornagain_number_of_threads = params.get('bornagain_number_of_threads')
+    bornagain_number_of_threads = bornagain_threads(params)
     if bornagain_number_of_threads is not None:
         sim.options().setNumberOfThreads(bornagain_number_of_threads)
 
@@ -480,8 +480,8 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                         analyzer_efficiency=params.get('analyzer_efficiency', 1.0),
                         analyzer_transmission=params.get('analyzer_transmission', 0.5)
                     )
-                    if params.get('bornagain_number_of_threads') is not None:
-                        ssim.options().setNumberOfThreads(params['bornagain_number_of_threads'])
+                    if bornagain_threads(params) is not None:
+                        ssim.options().setNumberOfThreads(bornagain_threads(params))
                     refl_fraction = np.array(ssim.simulate().flatVector())[0]
 
                     idx_x_refl, idx_y_refl, valid_refl, sd_tof_refl = _calculate_nexus_hits(
@@ -582,6 +582,29 @@ def simulate_in_this_process(particles: Any, params: Dict[str, Any]) -> Dict[str
     return _merge_results([process_particles(particles, params)], params)
 
 
+def bornagain_threads(params: Dict[str, Any]) -> Optional[int]:
+    """
+    The number of BornAgain threads of a simulation: --bornagain_number_of_threads if given; otherwise 1 in the
+    processes of a parallel run (pool workers, locally or on a cluster node), so that processes x threads does not
+    exceed the cores (review E-01); None (BornAgain's default: all hardware threads) when the simulation runs in the
+    main process (--no_parallel, or a single process).
+    """
+    threads = params.get('bornagain_number_of_threads')
+    if threads is not None:
+        return threads
+    return 1 if multiprocessing.parent_process() is not None else None
+
+
+def describe_bornagain_threads(params: Dict[str, Any], process_number: int) -> str:
+    """The BornAgain thread setting of a run with process_number processes, for the log."""
+    threads = params.get('bornagain_number_of_threads')
+    if threads is not None:
+        return f"BornAgain threads per process: {threads} (--bornagain_number_of_threads)"
+    if process_number > 1:
+        return "BornAgain threads per process: 1 (default with parallel processes; --bornagain_number_of_threads to change)"
+    return "BornAgain threads: BornAgain's default (all hardware threads)"
+
+
 def process_particles_parallelly(particles: Any, params: Dict[str, Any], process_number: int,
                                  chunks_per_process: int = 4) -> Dict[str, Any]:
     """
@@ -595,7 +618,8 @@ def process_particles_parallelly(particles: Any, params: Dict[str, Any], process
     from .cluster import get_coordinator
     if get_coordinator() is None:
         process_number = max(1, min(int(process_number), len(particles)))
-        print(f"Number of parallel processes: {process_number} (number of physical CPU cores: {get_available_cores()})")
+        print(f"Number of parallel processes: {process_number} (number of physical CPU cores: {get_available_cores()}), "
+              f"{describe_bornagain_threads(params, process_number)}")
         if process_number == 1:
             return simulate_in_this_process(particles, params)
     return process_batch_parallelly(particles, [params], process_number, chunks_per_process)[0]
@@ -726,7 +750,7 @@ def main() -> None:
     if args.no_parallel:
         result = simulate_in_this_process(particles, params)
     else:
-        process_number = args.parallel_processes if args.parallel_processes else max(1, get_available_cores() - 1)
+        process_number = args.parallel_processes if args.parallel_processes else default_process_count()
         result = process_particles_parallelly(particles, params, process_number, getattr(args, 'chunks_per_process', 4))
 
     save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata, getattr(args, 'temp_read_chunk_size', 1000000))

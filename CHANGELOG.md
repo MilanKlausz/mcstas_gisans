@@ -210,6 +210,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- Default parallelism of `mg_run`, `mg_fit` and `mg_cluster_worker`: without `--bornagain_number_of_threads`, every
+  process of a parallel run uses one BornAgain thread (before: BornAgain's default, all hardware threads in every
+  process, which oversubscribed the cores); with `--no_parallel` or a single process BornAgain keeps its default. On
+  macOS the default number of processes counts the performance cores only (Apple silicon: 10 of the 14 cores on an
+  M4 Pro, so 9 processes instead of 13). The chosen processes and threads are printed. Results do not depend on the number of threads. Clusters:
+  pass `--bornagain_number_of_threads` explicitly where more threads per process were faster.
 - `mg_plot --wavelength_slice` (TOF events): the default Q bins are the Q edges of the detector pixels at the centre
   wavelength of the slice, the grid of the slice in `mg_fit`, the same for a measurement and a simulation (before:
   the number of pixel bins over the Q extent of each dataset's own events). Events outside the grid are not shown,
