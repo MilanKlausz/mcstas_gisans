@@ -405,3 +405,38 @@ def test_ordered_merge_gives_the_same_sums_in_any_arrival_order():
     incomplete.add(2, chunks[2])
     with pytest.raises(RuntimeError, match='not all chunks'):
         incomplete.results()
+
+
+def test_no_global_numpy_random_state_in_the_package():
+    """Review E-06: the random numbers of a particle come from its own generator (run.seed_particle_rng), passed down
+    explicitly; numpy's global random functions are not used anywhere in the package (any other user of the global
+    state would change the results of a seed without notice)."""
+    import re
+    root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'mcstas_gisans')
+    allowed = {'RandomState', 'SeedSequence', 'default_rng', 'Generator'}
+    offenders = []
+    for dirpath, _, files in os.walk(root):
+        for name in files:
+            if name.endswith('.py'):
+                path = os.path.join(dirpath, name)
+                for number, line in enumerate(open(path), 1):
+                    code = line.split('#')[0]
+                    for match in re.finditer(r'np\.random\.(\w+)', code):
+                        if match.group(1) not in allowed:
+                            offenders.append(f"{path}:{number}: {line.strip()}")
+    assert offenders == []
+
+
+def test_particle_generator_gives_the_numbers_of_the_former_global_seeding():
+    """seed_particle_rng returns a generator with exactly the numbers that numpy's global generator gave after the
+    former np.random.seed(...) of the particle: the results for a seed are unchanged by E-06."""
+    from mcstas_gisans.run import seed_particle_rng
+    rng = seed_particle_rng(12345, 678)
+    state = np.random.get_state()
+    try:
+        np.random.seed(np.random.SeedSequence([12345, 678]).generate_state(4))
+        expected = [np.random.random(), np.random.random(), np.random.normal(0.0, 0.007, 5)]
+    finally:
+        np.random.set_state(state)
+    assert rng.random_sample() == expected[0] and rng.random_sample() == expected[1]
+    np.testing.assert_array_equal(rng.normal(0.0, 0.007, 5), expected[2])

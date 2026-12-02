@@ -255,11 +255,13 @@ class Instrument:
         t: Union[float, npt.NDArray],
         vx: Union[float, npt.NDArray],
         vy: Union[float, npt.NDArray],
-        vz: Union[float, npt.NDArray]
+        vz: Union[float, npt.NDArray],
+        rng: np.random.RandomState
     ) -> Tuple[Union[int, npt.NDArray], Union[int, npt.NDArray], Union[bool, npt.NDArray], Union[float, npt.NDArray]]:
         """
         Calculate physical detector pixel indices in raw NeXus frame for all outgoing rays.
-        All operations are vectorized. x, y, z, vx, vy, vz are in the BornAgain frame.
+        All operations are vectorized. x, y, z, vx, vy, vz are in the BornAgain frame. rng: the random generator of the
+        detector resolution smearing (run.seed_particle_rng).
 
         Parameters
         ----------
@@ -278,7 +280,7 @@ class Instrument:
         sample_detector_tof, x_int, y_int, z_int = self.detector.detector_plane_intersection(
             x, y, z, vx, vy, vz, self.sample_detector_distance
         )
-        idx_x, idx_y, mask = self.detector.calculate_pixel_hit(x_int, y_int, z_int)
+        idx_x, idx_y, mask = self.detector.calculate_pixel_hit(x_int, y_int, z_int, rng)
         return idx_x, idx_y, mask, sample_detector_tof
 
     def get_q_pixel_limits(self, wavelength: Optional[float] = None) -> Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:

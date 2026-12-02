@@ -210,8 +210,8 @@ def simulate_direct_beam(mcpl_path, offset, beam_angle=None, wavelength=6.0, sam
     }
     particles_ba, _ = transform_to_bornagain_coordinate_system(particles, 0.0, sample_orientation, instrument.beam_angle)
     weight, x, y, z, vx, vy, vz, _, t = particles_ba.T[:9]
-    np.random.seed(seed)  # detector resolution smearing
-    ix, iy, valid, _ = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz)
+    rng = np.random.RandomState(seed)  # detector resolution smearing (the numbers of np.random.seed(seed))
+    ix, iy, valid, _ = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
     image = np.zeros((instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus))
     np.add.at(image, (ix[valid], iy[valid]), weight[valid])
     return image, info, instrument

@@ -163,10 +163,11 @@ class Detector:
         return np.array([gx, gy, gz], dtype=np.float64)
 
     def apply_position_smearing(
-        self, x_nexus: Union[float, npt.NDArray], y_nexus: Union[float, npt.NDArray]
+        self, x_nexus: Union[float, npt.NDArray], y_nexus: Union[float, npt.NDArray], rng: np.random.RandomState
     ) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
         """
-        Apply the Gaussian detector position resolution in the NeXus (lab) frame.
+        Apply the Gaussian detector position resolution in the NeXus (lab) frame, with the random numbers of rng (the
+        explicit generator of the particle, run.seed_particle_rng; review E-06).
 
         Parameters
         ----------
@@ -178,8 +179,8 @@ class Detector:
         Tuple[float or ndarray, float or ndarray]
             Smeared (x, y) positions.
         """
-        x_smeared = np.random.normal(x_nexus, self.sigma_x_nexus, size=np.shape(x_nexus))
-        y_smeared = np.random.normal(y_nexus, self.sigma_y_nexus, size=np.shape(y_nexus))
+        x_smeared = rng.normal(x_nexus, self.sigma_x_nexus, size=np.shape(x_nexus))
+        y_smeared = rng.normal(y_nexus, self.sigma_y_nexus, size=np.shape(y_nexus))
         return x_smeared, y_smeared
 
     def get_pixel_indices_from_position(
@@ -210,7 +211,8 @@ class Detector:
         self,
         x_intersection_bornagain: Union[float, npt.NDArray],
         y_intersection_bornagain: Union[float, npt.NDArray],
-        z_intersection_bornagain: Union[float, npt.NDArray]
+        z_intersection_bornagain: Union[float, npt.NDArray],
+        rng: np.random.RandomState
     ) -> Tuple[Union[int, npt.NDArray], Union[int, npt.NDArray], Union[bool, npt.NDArray]]:
         """
         Calculate physical detector pixel indices in the raw NeXus frame for detector-plane
@@ -231,7 +233,7 @@ class Detector:
         x_nexus, y_nexus, _ = self.coords.bornagain_to_nexus(
             x_intersection_bornagain, y_intersection_bornagain, z_intersection_bornagain
         )
-        x_smeared, y_smeared = self.apply_position_smearing(x_nexus, y_nexus)
+        x_smeared, y_smeared = self.apply_position_smearing(x_nexus, y_nexus, rng)
         return self.get_pixel_indices_from_position(x_smeared, y_smeared)
 
     def calculate_gravity_drop(self, t_propagate: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray], Union[float, npt.NDArray]]:

@@ -69,8 +69,8 @@ def _roi_rays(orientation, resolution, seed=5, pad=1.0):
     a, p = np.deg2rad(alpha_f), phi_i[idx] + np.deg2rad(phi_f)
     vx, vy, vz = v[idx] * np.cos(a) * np.cos(p), v[idx] * np.cos(a) * np.sin(p), v[idx] * np.sin(a)
     x, y = particles[idx, 1], particles[idx, 2]
-    np.random.seed(seed)  # the resolution smearing
-    ix, iy, valid, _ = instrument.calculate_pixel_hit(x, y, np.zeros_like(x), np.zeros_like(x), vx, vy, vz)
+    rng = np.random.RandomState(seed)  # the resolution smearing
+    ix, iy, valid, _ = instrument.calculate_pixel_hit(x, y, np.zeros_like(x), np.zeros_like(x), vx, vy, vz, rng)
     ba = _ba_index_of_raw_pixel(instrument)[ix[valid] * instrument.detector.pixels_y_nexus + iy[valid]]
     in_roi = mask[ba[:, 0], ba[:, 1]]
     assert in_roi.sum() > 1000

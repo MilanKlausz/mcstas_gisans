@@ -223,10 +223,12 @@ def _execute_bornagain_simulation(
     polarization: List[float],
     params: Dict[str, Any],
     angle_range: Optional[List[float]] = None,
-    direction_filter: Optional[Any] = None
+    direction_filter: Optional[Any] = None,
+    rng: Optional[np.random.RandomState] = None
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, int]:
     """
-    Setup and run the BornAgain scattering simulation for a single particle, with its outgoing directions in
+    Setup and run the BornAgain scattering simulation for a single particle (rng: its random generator, for the
+    jitter of the direction grid; seed_particle_rng), with its outgoing directions in
     angle_range (default: params['angle_range']). direction_filter(alpha_f, phi_f) -> bool array (phi x alpha), if
     given, selects the directions to simulate; the others are masked in BornAgain (weight 0).
     Returns:
@@ -237,8 +239,10 @@ def _execute_bornagain_simulation(
     outgoing_directions_horizontal = params['outgoing_directions_horizontal']
     outgoing_directions_vertical = params['outgoing_directions_vertical']
 
-    rand_y = 2*np.random.random()-1
-    rand_z = 2*np.random.random()-1
+    if rng is None:
+        raise ValueError("_execute_bornagain_simulation needs the random generator of the particle (rng).")
+    rand_y = 2*rng.random_sample()-1
+    rand_z = 2*rng.random_sample()-1
 
     rand_deg_phi, rand_deg_alpha = _grid_jitter(angle_range, outgoing_directions_horizontal, outgoing_directions_vertical, rand_y, rand_z)
     # each intensity belongs to its bin centre; rows are ordered from the highest alpha_f downwards
@@ -277,12 +281,13 @@ def _execute_bornagain_simulation(
 def _calculate_nexus_hits(
     instrument: Any,
     x: float, y: float, z: float, t: float,
-    vx: np.ndarray, vy: np.ndarray, vz: np.ndarray
+    vx: np.ndarray, vy: np.ndarray, vz: np.ndarray,
+    rng: np.random.RandomState
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Calculate the pixels hit on the detector given an array of outgoing velocity vectors.
     """
-    idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz)
+    idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
     return idx_x_nexus, idx_y_nexus, valid_mask, sd_tof
 
 def _update_non_tof_buffer(
@@ -356,15 +361,19 @@ def _update_tof_histogram(
         np.add.at(tof_hist, (detector_id[inside], tof_bin[inside]), valid_weights[inside])
         np.add.at(tof_hist_weights_squared, (detector_id[inside], tof_bin[inside]), valid_weights[inside]**2)
 
-def seed_particle_rng(random_seed: Optional[int], particle_index: int) -> None:
+def seed_particle_rng(random_seed: Optional[int], particle_index: int) -> np.random.RandomState:
     """
-    Seed numpy's global random generator for one incident particle from the run seed and the
-    particle's global index. The random numbers used for a particle (outgoing-direction grid
-    jitter, detector resolution smearing) then do not depend on how the particles are split
-    between processes, so results are reproducible and identical for any number of processes.
+    The random generator of one incident particle, seeded from the run seed and the particle's global index. The random
+    numbers used for a particle (outgoing-direction grid jitter, detector resolution smearing) then do not depend on
+    how the particles are split between processes, so results are reproducible and identical for any number of
+    processes. It is an explicit generator passed down to its users (review E-06), not numpy's global state, so no
+    other code can consume its numbers; a legacy RandomState seeded exactly as numpy's global generator was before
+    (seeding the global state with the same state), so the random numbers, and the results for a seed, are unchanged.
+    Without a seed: an unseeded generator.
     """
-    if random_seed is not None:
-        np.random.seed(np.random.SeedSequence([random_seed, particle_index]).generate_state(4))
+    if random_seed is None:
+        return np.random.RandomState()
+    return np.random.RandomState(np.random.SeedSequence([random_seed, particle_index]).generate_state(4))
 
 
 def process_particles(particles: Any, params: Dict[str, Any], start_index: int = 0) -> Dict[str, Any]:
@@ -442,7 +451,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             if show_progress and id % 200 == 0:
                 print(f'{id:10}/{len(particles)}', flush=True)
 
-            seed_particle_rng(random_seed, start_index + id)
+            rng = seed_particle_rng(random_seed, start_index + id)
             p, x, y, z, vx, vy, vz, wavelength, t, *polarization = particle
             alpha_i = np.rad2deg(np.arctan(-vz/vx))
             phi_i = np.rad2deg(np.arctan(vy/vx))
@@ -451,7 +460,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             if sample.sample_missed(x, y, z, vz):
                 weights_pixel_combined = np.array([p])
                 idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = _calculate_nexus_hits(
-                    instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([vz])
+                    instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([vz]), rng
                 )
             else:
                 direction_filter = None
@@ -460,7 +469,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                 weights, alpha_f_grid, phi_f_grid, skipped = _execute_bornagain_simulation(
                     sample_model, wavelength, alpha_i, p, polarization, params,
                     angle_range=windows[id] if windows is not None else None,
-                    direction_filter=direction_filter
+                    direction_filter=direction_filter, rng=rng
                 )
                 n_directions += weights.size
                 n_skipped += skipped
@@ -473,7 +482,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                 VZ_grid = v * np.sin(alpha_grid_2d)
 
                 idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = _calculate_nexus_hits(
-                    instrument, x, y, z, t, VX_grid.flatten(), VY_grid.flatten(), VZ_grid.flatten()
+                    instrument, x, y, z, t, VX_grid.flatten(), VY_grid.flatten(), VZ_grid.flatten(), rng
                 )
 
                 if specular == 'specular_simulation':
@@ -491,7 +500,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                     refl_fraction = np.array(ssim.simulate().flatVector())[0]
 
                     idx_x_refl, idx_y_refl, valid_refl, sd_tof_refl = _calculate_nexus_hits(
-                        instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([-vz])
+                        instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([-vz]), rng
                     )
                     
                     idx_y_list = [idx_y_nexus, idx_y_refl]
