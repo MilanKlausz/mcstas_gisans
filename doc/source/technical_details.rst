@@ -76,6 +76,10 @@ Required keys:
 
 * ``nominal_source_sample_distance`` (float, m): distance from the McStas source to the sample position. Used for T0/TOF-related calculations; can be overridden per run with ``--instrument_nominal_source_sample_distance``.
 * ``sample_detector_distance`` (float, m): distance from the sample to the detector, along the beam axis. Overridable with ``--instrument_sample_detector_distance``.
+* The ``saga`` and ``loki`` entries are **placeholders**: they have no detector definition (the default 1 m × 1 m
+  panel of 256 × 256 pixels is used) and nominal distances; they serve tests and demonstrations, not comparisons with
+  measurements. ``d22``, ``sans2d`` and ``csns_vsans`` describe real detectors (see the comments in
+  ``instrument_defaults.py`` for which numbers were measured).
 * ``tof_instrument`` (bool): whether the instrument is Time-of-Flight (``True``, e.g. SAGA/LOKI/SKADI) or monochromatic (``False``, e.g. D22). This selects which of ``--wavelength``/``--wavelength_selected`` is required, and whether the TOF workflow described above applies. Overridable with ``--instrument_tof_instrument true|false``.
 
 Optional keys:

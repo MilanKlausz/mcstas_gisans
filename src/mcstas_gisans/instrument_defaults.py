@@ -11,6 +11,10 @@ Instrument parameters used for data reduction
 # 'detector' property is not required, but if added, it is expected to have
 # all properties listed in the default_detector object below
 
+# PLACEHOLDER GEOMETRY (review A-11): 'saga' and 'loki' have no 'detector' entry and get the default 1 m x 1 m
+# panel of 256 x 256 pixels (default_detector); their distances are nominal design values. Use them for tests and
+# demonstrations, not for a comparison with a measurement. The WFM settings (wfm_*) and the SAGA sub-pulse TOF limits
+# (saga_subpulse_tof_limits) are specific to the SAGA McStas model.
 instrument_defaults = {
     'saga': {
         'nominal_source_sample_distance' : 55, #[m]
