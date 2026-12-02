@@ -279,7 +279,8 @@ number of jobs ends the chain if the fit keeps failing. In a slurm script:
    fi
    python -m mcstas_gisans.fit ... --output_dir <the same directory in every job>
 
-slurm sends ``SIGTERM`` at the time limit; ``mg_fit`` then records the status
+A complete script is ``examples/slurm/chain_fit.sh`` (``sbatch examples/slurm/chain_fit.sh <MCPL file> <mg_fit
+options> --output_dir <dir>``). slurm sends ``SIGTERM`` at the time limit; ``mg_fit`` then records the status
 ``interrupted`` in ``fit_state.json`` and exits. The successor uses the script
 file as it is when the successor is submitted (at the start of the job).
 
