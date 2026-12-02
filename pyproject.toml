@@ -56,3 +56,6 @@ mg_cluster_worker = "mcstas_gisans.cluster:worker_main"
 # named test_*.py or *_test.py that are not tests of the package
 testpaths = ["tests"]
 norecursedirs = ["tmp", "doc", "examples", "data", "resources", ".*", "*_local*", "build", "dist"]
+# slow end-to-end tests (minutes): run with `pytest -m slow` (or `-m "slow or not slow"` for everything)
+markers = ["slow: end-to-end runs of minutes (e.g. a real differential-evolution fit and its continuation)"]
+addopts = "-m 'not slow'"

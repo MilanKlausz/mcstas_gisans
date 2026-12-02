@@ -13,6 +13,8 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- Tests: a `slow` marker (skipped by default, `pytest -m slow`) and an end-to-end differential-evolution fit with a
+  real sample whose continuation must equal the uninterrupted fit.
 - `mg_plot -f FILE --info`: prints the metadata of simulation files (instrument, sample with its arguments, MCPL
   input, provenance with the command line and the settings) without plotting. The provenance of new files has the
   settings fingerprint (`settings_json`), the parallel setup, and the SHA-256 of the MCPL file.
