@@ -387,6 +387,8 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
     params['tof_bin_edges'] (TOF bin edges [s], mg_fit --wavelength_slice) histogrammed per (pixel, TOF bin)
     ('tofHist', 'tofHistWeightsSquared', shape (number of pixels, number of TOF bins)) without an event file.
     """
+    import time
+    started = time.perf_counter()
     f_temp = None
     h5_temp_path = None
     try:
@@ -559,7 +561,8 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             'tofHistWeightsSquared': tof_hist_weights_squared,
             'temp_h5_path': h5_temp_path,
             'directions': n_directions,
-            'directions_skipped': n_skipped
+            'directions_skipped': n_skipped,
+            'seconds': time.perf_counter() - started  # busy time of the process for this chunk (review H-04)
         }
     except Exception:
         # the exception propagates to the caller (multiprocessing re-raises it in the parent);
@@ -664,6 +667,8 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
     n_chunks = max(1, min(len(particles), -(-max(1, int(chunks_per_process)) * total_processes // n_members)))
     starts = np.linspace(0, len(particles), n_chunks + 1).astype(int)
     tasks = [(particles[starts[i]:starts[i + 1]], int(starts[i]), member) for member in range(n_members) for i in range(n_chunks)]
+    import time
+    wall_start = time.perf_counter()
 
     merge = OrderedMerge(params_list, n_chunks)
     if coordinator is not None:
@@ -702,7 +707,24 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
                                    "or a signal); the run is stopped. Fewer --parallel_processes need less memory.") from e
             raise
         executor.shutdown(wait=True)
-    return merge.results()
+    results = merge.results()
+    report_parallel_efficiency(sum(r.get('busy_seconds', 0.0) for r in results), time.perf_counter() - wall_start,
+                               total_processes, len(tasks))
+    return results
+
+
+def report_parallel_efficiency(busy_seconds: float, wall_seconds: float, processes: int, n_chunks: int) -> None:
+    """
+    Print the efficiency of a parallel simulation (review H-04): the summed busy time of the chunks divided by
+    (wall time x processes). Well below 100 %: processes waited (too few chunks per process for the last ones to
+    balance, a slow node, or the start-up of the processes); a laptop with too many processes or threads also shows a
+    low value through slower chunks only when compared between runs. Printed for simulations of at least 10 s.
+    """
+    if wall_seconds < 10.0 or processes < 1:
+        return
+    efficiency = busy_seconds / (wall_seconds * processes)
+    print(f"Parallel efficiency: {100 * efficiency:.0f}% (busy time of the {n_chunks} chunks {busy_seconds:.0f} s / "
+          f"({wall_seconds:.0f} s wall x {processes} processes))", flush=True)
 
 
 def _remove_files(paths: List[str]) -> None:
@@ -756,6 +778,7 @@ class OrderedMerge:
             total['pixelHist'] += chunk['pixelHist']
             total['pixelHistWeightsSquared'] += chunk['pixelHistWeightsSquared']
         total['directions'] += chunk.get('directions', 0)
+        total['busy_seconds'] = total.get('busy_seconds', 0.0) + chunk.get('seconds', 0.0)
         total['directions_skipped'] += chunk.get('directions_skipped', 0)
         if chunk.get('tofHist') is not None:  # TOF histogram mode (params['tof_bin_edges'])
             if 'tofHist' in total:

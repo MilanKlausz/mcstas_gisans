@@ -440,3 +440,12 @@ def test_particle_generator_gives_the_numbers_of_the_former_global_seeding():
         np.random.set_state(state)
     assert rng.random_sample() == expected[0] and rng.random_sample() == expected[1]
     np.testing.assert_array_equal(rng.normal(0.0, 0.007, 5), expected[2])
+
+
+def test_parallel_efficiency_is_reported_for_long_simulations(capsys):
+    """Review H-04: busy time of the chunks / (wall time x processes), printed for simulations of 10 s or more."""
+    from mcstas_gisans.run import report_parallel_efficiency
+    report_parallel_efficiency(75.0, 25.0, 4, 16)
+    assert "Parallel efficiency: 75% (busy time of the 16 chunks 75 s / (25 s wall x 4 processes))" in capsys.readouterr().out
+    report_parallel_efficiency(5.0, 2.0, 4, 16)
+    assert capsys.readouterr().out == ''
