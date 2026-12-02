@@ -13,6 +13,10 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `nexus_reader.read_sans2d`: raw ISIS SANS2D files read with scippnexus: the rear-detector events with their pulse
+  times, the 8 monitor histograms, the proton charge (total and per pulse), good frames, duration and the detector
+  position logs (`Rear_Det_Z`, ...). `mg_plot` reads the same events as before (identical for runs 60993, 60998,
+  61010).
 - Parallel simulations of 10 s or more print their efficiency (busy time of the chunks / (wall time x processes)),
   so that a poor choice of processes, threads or chunks shows in the log.
 - `mg_beam_centre_correction --json FILE`: writes the detector centre offset with the settings and input files used

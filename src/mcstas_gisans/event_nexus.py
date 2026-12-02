@@ -198,15 +198,17 @@ def load_tof_events(path: str) -> Any:
     return sc.DataGroup(out)
 
 
-def tof_events(event_id: np.ndarray, tof: np.ndarray, weight: Optional[np.ndarray], positions: np.ndarray) -> Any:
-    """The in-memory event form (module docstring) from flat arrays: pixel number, tof [s], weight (None: 1)."""
+def tof_events(event_id: np.ndarray, tof: np.ndarray, weight: Optional[np.ndarray], positions: np.ndarray,
+               **event_coords: Any) -> Any:
+    """The in-memory event form (module docstring) from flat arrays: pixel number, tof [s], weight (None: 1), and
+    optional further event coordinates (scipp variables with dim 'event', e.g. event_time_zero, the pulse time)."""
     import scipp as sc
     event_id = np.asarray(event_id)
     weight = np.ones(len(event_id)) if weight is None else np.asarray(weight, dtype=np.float64)
     events = sc.DataArray(
         data=sc.array(dims=['event'], values=weight, variances=weight**2, unit='counts'),
         coords={'detector_number': sc.array(dims=['event'], values=event_id.astype(np.int32), unit=None),
-                'tof': sc.array(dims=['event'], values=np.asarray(tof, dtype=np.float64), unit='s')})
+                'tof': sc.array(dims=['event'], values=np.asarray(tof, dtype=np.float64), unit='s'), **event_coords})
     n_pixels = len(positions)
     binned = events.group(sc.arange('detector_number', n_pixels, unit=None, dtype='int32'))
     binned.coords['position'] = sc.vectors(dims=['detector_number'], values=np.asarray(positions, dtype=np.float64), unit='m')

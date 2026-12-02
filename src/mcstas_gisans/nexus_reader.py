@@ -187,31 +187,55 @@ def sans2d_rear_pixel_row(detector_ids):
     return pixel, 2 * ((board - 1) * 12 + tube // 2) + tube % 2
 
 
-def read_sans2d_events(filepath, positions=None):
-    """
-    Read the rear-detector detection events of a raw ISIS SANS2D NeXus file (raw_data_1/detector_1_events, the
-    NXevent_data layout: the spectrum of every event in event_id and its TOF from the proton pulse in
-    event_time_offset [us]) in the in-memory form of the TOF events of mg_run (event_nexus.tof_events): a scipp
-    DataArray binned by detector_number (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw), events with weight 1
-    and tof [s].
+#: selog entries of the SANS2D raw files returned by read_sans2d (first value of value_log, in the unit of the file)
+SANS2D_LOGS = ('Rear_Det_Z', 'Rear_Det_X', 'Front_Det_Z', 'Front_Det_X', 'Front_Det_Rot', 'Ry')
 
-    Parameters
-    ----------
-    filepath : str
-        Path to the raw NeXus file.
-    positions : ndarray, optional
-        Pixel positions (512 * 120, 3) [m] in the order of detector_number (Detector.get_pixel_positions), attached as the
-        'position' coordinate.
+
+def read_sans2d(filepath, positions=None):
+    """
+    Read a raw ISIS SANS2D NeXus file with scippnexus (review A-07): a scipp DataGroup with
+    - ``data``: the detection events of the rear detector in the in-memory form of the TOF events of mg_run
+      (event_nexus.tof_events): binned by detector_number (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw),
+      events with weight 1, ``tof`` [s] (event_time_offset: time since the proton pulse) and ``event_time_zero``
+      (the pulse time); with positions (Detector.get_pixel_positions order) the ``position`` coordinate;
+    - ``monitors``: the monitor histograms (``monitor_1`` ... ``monitor_8``, counts per time_of_flight bin);
+    - ``proton_charge`` [uAh] (total), ``proton_charge_per_pulse`` (framelog, per pulse time), ``good_frames``,
+      ``duration`` [s] (where present in the file);
+    - ``logs``: the first values of the selog entries SANS2D_LOGS (detector positions [mm], sample angle Ry [deg]).
+    The geometry (pixel positions) is not in the raw file; the 3 mm stagger of the left/right tubes is ignored (as in
+    the simulation, whose detector is a regular grid).
     """
     import scipp as sc
+    import scippnexus as snx
+    with snx.File(filepath) as f:
+        raw = f['raw_data_1']
+        if 'detector_1_events' not in raw:
+            raise KeyError(f"{filepath} has no event data (raw_data_1/detector_1_events).")
+        pulses = raw['detector_1_events'][()]
+        out = {'monitors': sc.DataGroup({name: raw[name][()]['data'] for name in sorted(raw.keys())
+                                         if name.startswith('monitor_') and name[len('monitor_'):].isdigit()})}
+        for name, path in (('proton_charge', 'proton_charge'), ('proton_charge_per_pulse', 'framelog/proton_charge'),
+                           ('good_frames', 'good_frames'), ('duration', 'duration')):
+            if path in raw:
+                value = raw[path][()]
+                out[name] = value.squeeze() if isinstance(value, sc.Variable) and value.ndim > 0 and value.size == 1 else value
+        logs = {}
+        for name in SANS2D_LOGS:
+            if f'selog/{name}/value_log' in raw:
+                log = raw[f'selog/{name}/value_log'][()]
+                values = log.data if isinstance(log, sc.DataArray) else log
+                logs[name] = values[values.dims[0], 0].copy() if values.ndim else values
+        out['logs'] = sc.DataGroup(logs)
     with h5py.File(filepath, 'r') as file:
         raw = file['raw_data_1']
-        if 'detector_1_events/event_id' not in raw:
-            raise KeyError(f"{filepath} has no event data (raw_data_1/detector_1_events).")
         spectra = np.asarray(raw['detector_1/spectrum_index'][()])
         detector_ids = np.asarray(raw['isis_vms_compat/UDET'][SANS2D_MONITOR_SPECTRA:SANS2D_MONITOR_SPECTRA + len(spectra)])
-        event_spectra = np.asarray(raw['detector_1_events/event_id'][()])
-        tof = np.asarray(raw['detector_1_events/event_time_offset'][()], dtype=np.float64) * 1e-6  # us -> s
+    # one flat list of events, each with its pulse time
+    pulses.bins.coords['event_time_zero'] = sc.bins_like(pulses, pulses.coords['event_time_zero'])
+    events = pulses.bins.concat().value
+    event_spectra = events.coords['event_id'].values
+    tof = np.asarray(events.coords['event_time_offset'].values, dtype=np.float64) * _TOF_UNIT_TO_SECONDS[
+        str(events.coords['event_time_offset'].unit)]
     order = np.argsort(spectra)
     index = order[np.minimum(np.searchsorted(spectra[order], event_spectra), len(spectra) - 1)]
     if np.any(spectra[index] != event_spectra):
@@ -221,10 +245,34 @@ def read_sans2d_events(filepath, positions=None):
     pixel, row = sans2d_rear_pixel_row(ids[rear])
     n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
     from .event_nexus import tof_events
-    pixel_number = (pixel * n_y + row).astype(np.int32)
     if positions is None:
         positions = np.full((n_x * n_y, 3), np.nan)
-    return tof_events(pixel_number, tof[rear], None, positions)
+    out['data'] = tof_events((pixel * n_y + row).astype(np.int32), tof[rear], None, positions,
+                             event_time_zero=sc.array(dims=['event'], values=events.coords['event_time_zero'].values[rear],
+                                                      unit=events.coords['event_time_zero'].unit))
+    return sc.DataGroup(out)
+
+
+#: the factor of the TOF units of raw files to seconds (as numpy: float64 value x factor, the conversion of the
+#: reader before scippnexus, so that the TOF of the events are bit-identical)
+_TOF_UNIT_TO_SECONDS = {'µs': 1e-6, 'us': 1e-6, 'ns': 1e-9, 'ms': 1e-3, 's': 1.0}
+
+
+def read_sans2d_events(filepath, positions=None):
+    """
+    The rear-detector detection events of a raw ISIS SANS2D NeXus file (read_sans2d(...)['data']): the in-memory form
+    of the TOF events of mg_run (event_nexus.tof_events), binned by detector_number (= ix * 120 + iy, the [ix, iy]
+    layout of read_sans2d_raw), events with weight 1, tof [s] and event_time_zero.
+
+    Parameters
+    ----------
+    filepath : str
+        Path to the raw NeXus file.
+    positions : ndarray, optional
+        Pixel positions (512 * 120, 3) [m] in the order of detector_number (Detector.get_pixel_positions), attached as
+        the 'position' coordinate.
+    """
+    return read_sans2d(filepath, positions)['data']
 
 
 def read_sans2d_raw(filepath):

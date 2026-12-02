@@ -1,3 +1,5 @@
+import os
+import scipp as sc
 import h5py
 import numpy as np
 import pytest
@@ -15,8 +17,16 @@ def _write_raw_with_events(path, event_spectra, event_tof_us):
         raw['duration'] = np.array([10.0], dtype=np.float32)
         raw['detector_1/spectrum_index'] = np.array([9, 10, 11], dtype=np.int32)
         raw['isis_vms_compat/UDET'] = np.concatenate([np.arange(1, 9), detector_ids]).astype(np.int32)
-        raw['detector_1_events/event_id'] = np.asarray(event_spectra, dtype=np.uint32)
-        raw['detector_1_events/event_time_offset'] = np.asarray(event_tof_us, dtype=np.float32)
+        # NXevent_data as in the real files (one pulse here): read with scippnexus
+        raw.attrs['NX_class'] = 'NXentry'
+        events = raw.create_group('detector_1_events')
+        events.attrs['NX_class'] = 'NXevent_data'
+        events['event_id'] = np.asarray(event_spectra, dtype=np.uint32)
+        events['event_time_offset'] = np.asarray(event_tof_us, dtype=np.float32)
+        events['event_time_offset'].attrs['units'] = 'microsecond'
+        events['event_time_zero'] = np.array([0.0])
+        events['event_time_zero'].attrs.update(units='second', offset='2019-10-10T13:01:44')
+        events['event_index'] = np.array([0], dtype=np.uint64)
 
 
 def test_pixel_row_of_the_detector_ids():
@@ -125,3 +135,21 @@ def test_default_tof_q_grid_of_a_slice_covers_the_slice(tmp_path, capsys):
     _, _, y_other, z_other, _ = get_datasets(create_argparser().parse_args(argv))[0]
     np.testing.assert_array_equal(y_other, y_edges)
     np.testing.assert_array_equal(z_other, z_edges)
+
+
+RUN_60998 = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'sans2d_local', 'SANS2D00060998.nxs')
+
+
+@pytest.mark.skipif(not os.path.exists(RUN_60998), reason="needs the local SANS2D run 60998 (not in the repository)")
+def test_read_sans2d_has_monitors_proton_charge_logs_and_pulse_times():
+    """Review A-07: the raw file read with scippnexus: events with their pulse time, the 8 monitors, the proton charge
+    (total and per pulse) and the detector position logs."""
+    from mcstas_gisans.nexus_reader import read_sans2d
+    dg = read_sans2d(RUN_60998)
+    events = dg['data']
+    assert int(events.bins.size().sum().value) == 1558820
+    assert 'event_time_zero' in events.bins.coords
+    assert sorted(dg['monitors']) == [f'monitor_{i}' for i in range(1, 9)]
+    assert dg['proton_charge'].unit == sc.Unit('uAh') and dg['proton_charge'].value == pytest.approx(142.203, abs=1e-3)
+    assert dg['proton_charge_per_pulse'].sizes['time'] == 129037
+    assert dg['logs']['Rear_Det_Z'].to(unit='m').value == pytest.approx(11.998928, abs=1e-6)
