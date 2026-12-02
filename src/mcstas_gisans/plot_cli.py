@@ -15,6 +15,7 @@ def create_argparser():
     parser.add_argument('-t', '--experiment_time', default=None, type=float, help = 'Experiment time in seconds to scale the results up to. (e.g. 10800). Poisson noise is applied to the upscaled simulation. If a --nxs file reports its own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
     parser.add_argument('--background', default=0, type=float, help = 'Add Poisson background to each bin.')
     parser.add_argument('-v', '--verbose', action='store_true', help = 'Verbose output.')
+    parser.add_argument('--save_reduced', type=str, default=None, metavar='FILE.h5', help = 'Also write the plotted Q maps (every dataset with its Qy/Qz bin edges [1/nm], values and variances, and the provenance: command line, input files with checksums, wavelength slice, experiment time) to a scipp HDF5 file, to make figures from or to give to others (load with scipp.io.load_hdf5).')
     parser.add_argument('--info', action='store_true', help = 'Print the metadata of the simulation files (--filename: instrument, sample with its arguments, MCPL input, provenance incl. the command line and the settings) and exit, without plotting.')
     parser.add_argument('--csv', action='store_true', help = 'Also write each simulated Q histogram in csv format, next to its input file (<input>.csv).')
     # The instrument option was moved to instrumentGroup

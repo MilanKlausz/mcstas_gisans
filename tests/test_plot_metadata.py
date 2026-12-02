@@ -132,3 +132,28 @@ def test_difference_plot_uses_the_extra_panel_with_three_datasets():
                            0.5 * (y_edges[1:] + y_edges[:-1]), [-1, 1], [0, 1], ['b', 'g', 'r'])
     assert len(axes_top[3].collections) == 1
     assert len(axes_top[2].collections) == 0
+
+
+def test_save_reduced_round_trip(tmp_path):
+    """mg_plot --save_reduced (review C-04): the plotted Q maps with bin edges, values, variances and provenance."""
+    import scipp as sc
+    from types import SimpleNamespace
+    from mcstas_gisans.plot import save_reduced
+    rng = np.random.default_rng(0)
+    hist, error = rng.random((4, 3)), rng.random((4, 3))
+    y, z = np.linspace(-0.2, 0.2, 5), np.linspace(0.0, 0.3, 4)
+    measured = tmp_path / 'm.nxs'
+    measured.write_bytes(b'data')
+    args = SimpleNamespace(nxs=[str(measured)], filename=None, wavelength_slice=[5.4, 6.6], experiment_time=100.0,
+                           background=0.0)
+    path = str(tmp_path / 'reduced.h5')
+    save_reduced(path, [(hist, error, y, z, 'measured'), (hist * 2, error, y, z, 'measured')], args)
+    dg = sc.io.load_hdf5(path)
+    assert set(dg) == {'measured', "measured'", 'provenance'}
+    da = dg['measured']
+    assert da.dims == ('Qy', 'Qz') and da.coords['Qy'].unit == sc.Unit('1/nm')
+    np.testing.assert_array_equal(da.values, hist)
+    np.testing.assert_array_equal(da.variances, error ** 2)
+    np.testing.assert_array_equal(da.coords['Qz'].values, z)
+    assert '5.4' in dg['provenance']['wavelength_slice_json'].value
+    assert str(measured) in dg['provenance']['input_files_json'].value

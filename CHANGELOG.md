@@ -13,6 +13,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_plot --save_reduced FILE.h5`: writes the plotted Q maps (every dataset with its Qy/Qz bin edges, values and
+  variances) and their provenance (command line, input files with SHA-256, wavelength slice, experiment time) as
+  scipp HDF5, to make figures from or to give to others.
 - `nexus_reader.read_sans2d`: raw ISIS SANS2D files read with scippnexus: the rear-detector events with their pulse
   times, the 8 monitor histograms, the proton charge (total and per pulse), good frames, duration and the detector
   position logs (`Rear_Det_Z`, ...). `mg_plot` reads the same events as before (identical for runs 60993, 60998,

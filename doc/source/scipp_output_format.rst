@@ -116,3 +116,11 @@ definition exists for grazing incidence, so the GISANS geometry (incident angle,
         events = f['entry/instrument/detector'][()]['events']   # binned by detector_number, unit weights
     from mcstas_gisans.event_nexus import load_tof_events
     dg = load_tof_events('simulation.nxs')                       # with the McStas weights and the metadata
+
+7. Reduced data (``mg_plot --save_reduced``)
+--------------------------------------------
+``mg_plot ... --save_reduced reduced.h5`` writes what it plots as a scipp DataGroup (``scipp.io.load_hdf5``): one
+DataArray per dataset (key: its label) with dims ``(Qy, Qz)``, bin-edge coordinates in 1/nm, the values and variances
+as plotted (measured counts; simulated rates, or expected counts with Poisson noise if ``--experiment_time`` was
+given), and a ``provenance`` group (command line, input files with their SHA-256, wavelength slice, experiment time,
+background, package version).

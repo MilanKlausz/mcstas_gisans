@@ -365,6 +365,52 @@ def get_datasets(args: Any) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray, np
                         for hist, err, y, z, label in sim_datasets]
     return nxs_datasets + sim_datasets
 
+def reduced_datagroup(datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], args: Any) -> Any:
+    """
+    The datasets of mg_plot as a scipp DataGroup of reduced data (review C-04): one DataArray per dataset (its label as
+    key) with dims (Qy, Qz), bin-edge coordinates Qy, Qz [1/nm], the values and variances (error^2) as plotted
+    (simulations scaled to --experiment_time with Poisson noise if given), and a 'provenance' group: the command line,
+    the input files, --wavelength_slice, --experiment_time, --background, the package version.
+    """
+    import json
+    import sys
+    import scipp as sc
+    from .input_output import file_sha256
+    out = {}
+    for hist, error, y_edges, z_edges, label in datasets:
+        key = str(label)
+        while key in out:
+            key += "'"
+        out[key] = sc.DataArray(
+            sc.array(dims=['Qy', 'Qz'], values=np.asarray(hist, dtype=np.float64),
+                     variances=np.asarray(error, dtype=np.float64) ** 2, unit='counts'),
+            coords={'Qy': sc.array(dims=['Qy'], values=np.asarray(y_edges, dtype=np.float64), unit='1/nm'),
+                    'Qz': sc.array(dims=['Qz'], values=np.asarray(z_edges, dtype=np.float64), unit='1/nm')})
+    try:
+        from importlib.metadata import version
+        package_version = version('mcstas_gisans')
+    except Exception:
+        package_version = 'unknown'
+    inputs = list(args.nxs or []) + list(args.filename or [])
+    out['provenance'] = sc.DataGroup({
+        'cli_command': sc.scalar(' '.join(sys.argv)),
+        'input_files_json': sc.scalar(json.dumps({os.path.abspath(f): file_sha256(f) for f in inputs})),
+        'wavelength_slice_json': sc.scalar(json.dumps(getattr(args, 'wavelength_slice', None))),
+        'experiment_time': sc.scalar(str(getattr(args, 'experiment_time', None))),
+        'background': sc.scalar(str(getattr(args, 'background', None))),
+        'mcstas_gisans_version': sc.scalar(package_version),
+        'note': sc.scalar("Q maps as plotted by mg_plot: measured data in counts; simulations as rates, or scaled to "
+                          "--experiment_time (with Poisson noise and --background) if it was given.")})
+    return sc.DataGroup(out)
+
+
+def save_reduced(path: str, datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], args: Any) -> None:
+    """mg_plot --save_reduced: write reduced_datagroup as scipp HDF5 (load with scipp.io.load_hdf5)."""
+    import scipp as sc
+    sc.io.save_hdf5(reduced_datagroup(datasets, args), path)
+    print(f"Created {path} (reduced Q maps, scipp HDF5)")
+
+
 def get_joint_samples(args: Any) -> List[Dict[str, Any]]:
     """
     The two samples of a joint figure (--nxs2): the summed measured NeXus files of each sample
@@ -651,6 +697,8 @@ def main() -> None:
         return
 
     datasets = get_datasets(args)
+    if getattr(args, 'save_reduced', None):
+        save_reduced(args.save_reduced, datasets, args)
     if args.plot_differences > 0 and (not args.overlay or len(datasets) < 2):
         sys.exit("--plot_differences needs --overlay and at least two datasets (the second is compared with the first).")
     match_horizontal_axes, ax1, ax2, axes_top, axes_bottom, plot_output, axes_multi2d = _setup_main_plot(args, datasets)
