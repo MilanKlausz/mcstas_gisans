@@ -97,14 +97,15 @@ def test_invalid_q_bins_are_rejected(monkeypatch, bins):
         parse_args(create_argparser())
 
 
-def test_default_tof_q_grid_of_a_slice_is_the_pixel_grid_at_its_centre_wavelength(tmp_path, capsys):
-    """mg_plot --wavelength_slice (review A-06): by default the Q bins are the pixel edges at the centre wavelength of the
-    slice (Instrument.get_q_pixel_limits, as the slices of mg_fit), whatever the events are; events outside them are not
-    counted, as (pixel, TOF bin) cells outside the grid are not in mg_fit."""
+def test_default_tof_q_grid_of_a_slice_covers_the_slice(tmp_path, capsys):
+    """mg_plot --wavelength_slice (review A-06, NEW-04): by default the Q bins are those of the slice in mg_fit
+    (tof_slices.slice_q_edges: uniform, one pixel wide at the centre wavelength, covering the detector at every
+    wavelength of the slice), whatever the events are, so no event of the slice is lost."""
     pytest.importorskip('scipp')
     pytest.importorskip('scippneutron')
     from mcstas_gisans.plot_cli import create_argparser
     from mcstas_gisans.plot import get_datasets, build_plot_instrument
+    from mcstas_gisans.tof_slices import slice_q_edges
     path = tmp_path / 'raw.nxs'
     _write_raw_with_events(path, [9, 10, 10, 11], [50000.0, 50000.0, 70000.0, 50000.0])
     argv = ['--nxs', str(path), '--instrument', 'sans2d', '--alpha', '0.3', '--sample_orientation', '1',
@@ -112,12 +113,13 @@ def test_default_tof_q_grid_of_a_slice_is_the_pixel_grid_at_its_centre_wavelengt
     args = create_argparser().parse_args(argv)
     hist, _, y_edges, z_edges, _ = get_datasets(args)[0]
     instrument, _, _ = build_plot_instrument(args, {})
-    y_pix, z_pix = instrument.get_q_pixel_limits(wavelength=6.5)
-    np.testing.assert_allclose(y_edges, y_pix, rtol=1e-12)
-    np.testing.assert_allclose(z_edges, z_pix, rtol=1e-12)
-    # the pixel of row 0 lies at the lower Qz edge at 6.5 AA: its event at ~6.3 AA has a larger |Qz| and is outside
-    assert hist.sum() == pytest.approx(1.0)
-    assert "detector pixels at the slice centre wavelength 6.5 angstrom" in capsys.readouterr().out
+    y_grid, z_grid = slice_q_edges(instrument, 6.0, 7.0)
+    np.testing.assert_allclose(y_edges, y_grid, rtol=1e-12)
+    np.testing.assert_allclose(z_edges, z_grid, rtol=1e-12)
+    np.testing.assert_allclose(np.diff(y_edges), np.diff(y_edges)[0], rtol=1e-9)  # uniform
+    # both events of the slice are counted, also that of detector row 0 at ~6.3 AA (outside the old pixel grid)
+    assert hist.sum() == pytest.approx(2.0)
+    assert "covering the slice" in capsys.readouterr().out
     # the same edges for any other data set of the same instrument and slice (here: other events)
     _write_raw_with_events(path, [10, 10], [52000.0, 54000.0])
     _, _, y_other, z_other, _ = get_datasets(create_argparser().parse_args(argv))[0]

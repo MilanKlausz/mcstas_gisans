@@ -678,9 +678,14 @@ Both sides go through the same reduction:
 - The TOF bins whose centre wavelength is in the slice are converted to
   :math:`(Q_y, Q_z)` at the pixel centre with that wavelength (incident angle,
   sample orientation, detector offset and gravity as for monochromatic data)
-  and summed into the Q grid of the slice: the pixel edges of the detector at
-  the centre wavelength of the slice, so the ``--mask_*`` options, the
-  :math:`Q_z` band and the plots work as for monochromatic data. Q bins that
+  and summed into the Q grid of the slice, as the standard time-of-flight
+  reductions do (Mantid ``Qxy``, ESS ``esssans``): by default uniform bins as
+  wide as one detector pixel at the centre wavelength of the slice, aligned at
+  multiples of the bin width and covering the whole detector at every
+  wavelength of the slice, so no (pixel, TOF bin) is lost;
+  ``--qy_bins``/``--qz_bins`` give an explicit grid for all slices (cells
+  outside it are not used, and their number is printed). The ``--mask_*``
+  options, the :math:`Q_z` band and the plots work on this grid. Q bins that
   receive no (pixel, TOF bin) of the slice are left out.
 - The simulation histograms the detected neutrons in the TOF bins of the
   measurement per pixel, and these histograms go through the same conversion.
@@ -776,10 +781,8 @@ wavelength slice can be shown next to a simulation of the same geometry:
 the proton charge in µA·s: 142.2 µAh = 511931 µA·s; the instrument
 configuration of the measurement is that of the simulation file, or
 ``--instrument sans2d --alpha ... --sample_orientation 1`` without one).
-The Q bins of a slice are by default those of ``mg_fit``: the Q edges of the
-detector pixels at the centre wavelength of the slice, the same for the
-measurement and the simulation (``--qy_bins``/``--qz_bins`` choose others).
-Events whose Q falls outside them are not shown, as the (pixel, TOF bin) cells
-outside the grid are not compared by ``mg_fit``; for a slice that is wide
-relative to its wavelength this is a noticeable part of the events at the
-detector edges (SANS2D run 60998: 7% for 2-3 Å, 0.1% for 6.5-7.5 Å).
+The Q bins of a slice are by default those of ``mg_fit``: uniform bins one
+pixel wide at the centre wavelength of the slice, covering the whole detector
+at every wavelength of the slice, the same for the measurement and the
+simulation (``--qy_bins``/``--qz_bins`` choose others; events outside them are
+not shown).

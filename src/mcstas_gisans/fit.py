@@ -804,6 +804,11 @@ def validate_fit_args(args: Any, parser: argparse.ArgumentParser) -> None:
         for lambda_min, lambda_max in wavelength_slices:
             if not 0 < lambda_min < lambda_max:
                 parser.error(f"--wavelength_slice {lambda_min:g} {lambda_max:g}: expected 0 < MIN < MAX [Angstrom].")
+    from .cli_common import check_q_bins_options
+    check_q_bins_options(parser, args)
+    if (getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None)) and not wavelength_slices:
+        parser.error("--qy_bins/--qz_bins set the Q grid of the wavelength slices of TOF data (--wavelength_slice); "
+                     "monochromatic images keep their pixel grid.")
     if getattr(args, 'intensity_factor_spectrum', None) and not wavelength_slices:
         parser.error("--intensity_factor_spectrum calibrates the simulated TOF histograms per wavelength: it requires a TOF "
                      "instrument and --wavelength_slice (for monochromatic data, --intensity_factor is the calibration).")
@@ -1052,8 +1057,15 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
 
     source_sample_distance = instrument.nominal_source_sample_distance
     mask_band = getattr(args, 'mask_exit_angle_band', None)
-    slices, first_bin, last_bin = build_wavelength_slices(instrument, tof_edges, args.wavelength_slice, source_sample_distance,
-                                                          exit_angle_band=mask_band)
+    from .cli_common import q_bin_edges
+    slices, first_bin, last_bin = build_wavelength_slices(
+        instrument, tof_edges, args.wavelength_slice, source_sample_distance, exit_angle_band=mask_band,
+        q_edges=(q_bin_edges(getattr(args, 'qy_bins', None)), q_bin_edges(getattr(args, 'qz_bins', None))))
+    for wavelength_slice in slices:
+        print(f"Wavelength slice {wavelength_slice.label}: Q grid Qy {len(wavelength_slice.y_edges) - 1} bins "
+              f"{wavelength_slice.y_edges[0]:.5g} to {wavelength_slice.y_edges[-1]:.5g}, Qz {len(wavelength_slice.z_edges) - 1} "
+              f"bins {wavelength_slice.z_edges[0]:.5g} to {wavelength_slice.z_edges[-1]:.5g} 1/nm "
+              f"({'--qy_bins/--qz_bins' if getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None) else 'uniform, one pixel wide at the slice centre, covering the slice'})")
     args.tof_bin_edges = tof_edges[first_bin:last_bin + 1]
     measured = counts.reshape(-1, counts.shape[-1])[:, first_bin:last_bin].astype(np.float64)
     print(f"Wavelength of the TOF bins: lambda = h t / (m (L1 + L2)), L1 = {source_sample_distance:g} m, L2 = sample-pixel "

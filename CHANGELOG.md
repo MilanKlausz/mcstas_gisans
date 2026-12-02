@@ -226,10 +226,15 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   macOS the default number of processes counts the performance cores only (Apple silicon: 10 of the 14 cores on an
   M4 Pro, so 9 processes instead of 13). The chosen processes and threads are printed. Results do not depend on the number of threads. Clusters:
   pass `--bornagain_number_of_threads` explicitly where more threads per process were faster.
-- `mg_plot --wavelength_slice` (TOF events): the default Q bins are the Q edges of the detector pixels at the centre
-  wavelength of the slice, the grid of the slice in `mg_fit`, the same for a measurement and a simulation (before:
-  the number of pixel bins over the Q extent of each dataset's own events). Events outside the grid are not shown,
-  as in `mg_fit` (SANS2D run 60998: 7% of a 2-3 Å slice, 0.1% of 6.5-7.5 Å). The grid used is printed.
+- Q grid of the wavelength slices of TOF data (`mg_fit --wavelength_slice` and `mg_plot --wavelength_slice`):
+  uniform bins, as the standard time-of-flight reductions (Mantid `Qxy`, ESS `esssans`), as wide as one detector
+  pixel at the centre wavelength of the slice, aligned at multiples of the bin width and covering the whole detector
+  at every wavelength of the slice. Before, `mg_fit` used the Q edges of the pixels at the centre wavelength, which
+  left out the outer pixels at the short-wavelength end of a slice (SANS2D run 60998: 7.1% of the events of a 2-3 Å
+  slice, 0.48% of 5.4-6.6 Å, 0.13% of 6.5-7.5 Å, 0.74% of 10-12 Å; now none), and `mg_plot` the Q extent of each
+  dataset's own events. Both now use the same grid for a measurement and a simulation; the grid is printed.
+  New `mg_fit --qy_bins/--qz_bins` (as in `mg_plot`): an explicit grid for all slices. The losses of TOF fits change
+  (more cells, other bins): do not continue a TOF fit started before this change.
 - Parallel runs: the progress is printed by the main process as chunks done, elapsed time and ETA (at every 10 %
   once a simulation takes more than 10 s), instead of particle counters from the first worker process of each node.
   Single-process runs keep the particle counter.

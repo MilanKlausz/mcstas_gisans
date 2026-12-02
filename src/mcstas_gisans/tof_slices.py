@@ -1,7 +1,8 @@
 """
 Wavelength slices of time-of-flight (TOF) data for mg_fit (--wavelength_slice): the measured and the simulated
 counts of every detector pixel and TOF bin are converted to (Qy, Qz) in the same way and histogrammed into a fixed
-Q grid, so that the existing comparisons (losses, masks, background fit, plots) work on the Q histograms.
+Q grid (slice_q_edges: uniform, covering the slice; or --qy_bins/--qz_bins), as Mantid Qxy and ESS esssans do, so
+that the existing comparisons (losses, masks, background fit, plots) work on the Q histograms.
 
 The wavelength of a TOF bin of a pixel is lambda = h t / (m L) at the centre t of the bin, with the flight path
 L = L1 + L2_pixel: L1 the nominal source-sample distance of the instrument (the McStas path length for the simulated
@@ -199,15 +200,44 @@ def tof_bin_wavelengths(instrument, tof_edges: np.ndarray, source_sample_distanc
     return tof_to_wavelength(0.5 * (tof_edges[1:] + tof_edges[:-1])[np.newaxis, :], path_lengths[:, np.newaxis])
 
 
+def slice_q_edges(instrument, lambda_min: float, lambda_max: float) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    The default Q grid (Qy edges, Qz edges) [1/nm] of the wavelength slice [lambda_min, lambda_max]: uniform bins, as
+    the 2D Q grids of the standard time-of-flight reductions (Mantid Qxy: MaxQxy and DeltaQ; ESS esssans: QxBins and
+    QyBins), whose width is the mean Q width of a detector pixel at the centre wavelength of the slice, aligned at
+    integer multiples of the width (Q = 0 is an edge), and covering the Q of every pixel centre at every wavelength of
+    the slice, so that no (pixel, TOF bin) cell or event of the slice falls outside the grid (review NEW-04: the
+    pixel edges at the centre wavelength, used before, lost the outer pixels at the short-wavelength end of a slice).
+    It depends only on the geometry, so mg_fit and mg_plot, measurement and simulation get the same grid.
+    """
+    centre = 0.5 * (lambda_min + lambda_max)
+    pixel_y, pixel_z = instrument.get_q_pixel_limits(wavelength=centre)
+    positions = instrument.detector.get_pixel_positions(instrument.sample_detector_distance)
+    # Qz has a gravity term growing with the wavelength besides the 1/wavelength term: sample the slice, not only its ends
+    wavelengths = np.linspace(lambda_min, lambda_max, 9)
+    q = instrument.calculate_q_from_nexus_positions(positions[:, np.newaxis, :], wavelengths[np.newaxis, :])
+    edges = []
+    for axis, pixel_edges in ((1, pixel_y), (2, pixel_z)):
+        width = (pixel_edges[-1] - pixel_edges[0]) / (len(pixel_edges) - 1)
+        low = int(np.floor(np.min(q[..., axis]) / width))
+        high = int(np.floor(np.max(q[..., axis]) / width)) + 1
+        edges.append(np.arange(low, high + 1, dtype=np.float64) * width)
+    return edges[0], edges[1]
+
+
 def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices: Sequence[Sequence[float]],
-                            source_sample_distance: float, exit_angle_band: Optional[Sequence[float]] = None
+                            source_sample_distance: float, exit_angle_band: Optional[Sequence[float]] = None,
+                            q_edges: Optional[Tuple[Optional[np.ndarray], Optional[np.ndarray]]] = None
                             ) -> Tuple[List[WavelengthSlice], int, int]:
     """
     The WavelengthSlice of every [lambda_min, lambda_max] of wavelength_slices, for the TOF bin edges tof_edges [s]
     of the measurement, and the common TOF bin range [first, last) that their (pixel, TOF bin) arrays cover.
 
-    The Q grid of a slice has the pixel edges of the detector at the centre wavelength of the slice
-    (Instrument.get_q_pixel_limits), so the Q masks and the plots work as for monochromatic data. Its background_unit
+    Every (pixel, TOF bin) of a slice is assigned to the Q bin of its pixel centre at the centre wavelength of the TOF
+    bin (as Mantid Qxy and ESS esssans do with histogrammed data). The Q grid of a slice is q_edges = (Qy edges, Qz
+    edges) [1/nm] if given (the same for all slices, as one QxBins/QyBins of esssans; None for an axis: the default),
+    else slice_q_edges (uniform, covering the whole slice). Cells outside a given grid are dropped (counted in the
+    log). Its background_unit
     is the Q histogram of one count per pixel over the slice (spread over the TOF bins of the slice of the pixel in
     proportion to their widths, i.e. a background constant in time): a flat background of b counts per pixel adds
     b * background_unit to the simulated Q histogram.
@@ -230,12 +260,16 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
     slices = []
     for lambda_min, lambda_max in wavelength_slices:
         centre = 0.5 * (lambda_min + lambda_max)
-        y_edges, z_edges = instrument.get_q_pixel_limits(wavelength=centre)
+        y_edges, z_edges = slice_q_edges(instrument, lambda_min, lambda_max)
+        if q_edges is not None:
+            y_edges = y_edges if q_edges[0] is None else np.asarray(q_edges[0], dtype=np.float64)
+            z_edges = z_edges if q_edges[1] is None else np.asarray(q_edges[1], dtype=np.float64)
         if np.any(np.diff(y_edges) <= 0) or np.any(np.diff(z_edges) <= 0):
-            raise ValueError("The Q edges of the detector pixels are expected to be increasing.")
+            raise ValueError("The Q edges of a wavelength slice must be increasing.")
         n_y, n_z = len(y_edges) - 1, len(z_edges) - 1
         in_slice = (centre_wavelengths >= lambda_min) & (centre_wavelengths < lambda_max)
         q_index = np.full(in_slice.shape, -1, dtype=np.int64)
+        outside = 0
         for j in range(in_slice.shape[1]):
             pixels = np.flatnonzero(in_slice[:, j])
             if len(pixels) == 0:
@@ -245,6 +279,10 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
             iz = np.searchsorted(z_edges, q[:, 2], side='right') - 1
             inside = (iy >= 0) & (iy < n_y) & (iz >= 0) & (iz < n_z)
             q_index[pixels[inside], j] = iy[inside] * n_z + iz[inside]
+            outside += int(np.count_nonzero(~inside))
+        if outside:
+            print(f"Wavelength slice {lambda_min:g}-{lambda_max:g} AA: {outside} of {int(np.count_nonzero(in_slice))} "
+                  f"(pixel, TOF bin) cells are outside its Q grid and not used.")
 
         # one count per pixel over the slice, in proportion to the TOF bin widths
         slice_width = np.sum(np.where(in_slice, widths, 0.0), axis=1, keepdims=True)

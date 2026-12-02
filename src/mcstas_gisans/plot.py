@@ -169,9 +169,9 @@ def _tof_events_to_q_histogram(args: Any, instrument: Any, scipp_da: Any, y_edge
     """
     TOF event data (simulated by mg_run, or measured): Q per event (with the wavelength from its TOF and the pixel
     centre), the events of --wavelength_slice, histogrammed in the Q bins of --qy_bins / --qz_bins (as the QxBins /
-    QyBins of ESS esssans). Default bins: with --wavelength_slice the Q edges of the detector pixels at the centre
-    wavelength of the slice (Instrument.get_q_pixel_limits, the grid of the slice in mg_fit), so that a measurement and
-    a simulation of the same instrument get the same bins; without a slice the numbers of bins of the pixel grid
+    QyBins of ESS esssans). Default bins: with --wavelength_slice the grid of the slice in mg_fit
+    (tof_slices.slice_q_edges: uniform, covering the slice), so that a measurement and a simulation of the same
+    instrument get the same bins; without a slice the numbers of bins of the pixel grid
     (y_edges, z_edges) over the extent of the events. The grid used is printed. The bins never depend on
     --y_plot_range / --z_plot_range, which only set the axis limits: bins narrower than the Q width of a pixel leave
     bins without events (combs/stripes). Returns (hist, hist_error, y_edges, z_edges) in 1/nm.
@@ -183,10 +183,10 @@ def _tof_events_to_q_histogram(args: Any, instrument: Any, scipp_da: Any, y_edge
         scipp_da = scipp_da.bin(wavelength=sc.array(dims=['wavelength'], values=[min_w, max_w], unit='angstrom'))
     scipp_da = scipp_da.bins.concat()
     edges = _default_tof_q_edges(args, instrument, scipp_da, y_edges, z_edges)  # [1/nm]
+    from .cli_common import q_bin_edges
     for axis, name in ((0, 'qy_bins'), (1, 'qz_bins')):
         if getattr(args, name, None):
-            start, stop, number = getattr(args, name)
-            edges[axis] = (np.linspace(start, stop, int(number) + 1), f"--{name}")
+            edges[axis] = (q_bin_edges(getattr(args, name)), f"--{name}")
     for (values, origin), axis in zip(edges, ('Qy', 'Qz')):
         print(f"TOF {axis} bins: {len(values) - 1} from {values[0]:.5g} to {values[-1]:.5g} 1/nm ({origin})")
     scipp_binned = scipp_da.bin(
@@ -206,10 +206,10 @@ def _default_tof_q_edges(args: Any, instrument: Any, scipp_da: Any, y_edges: np.
     extent of the events.
     """
     if getattr(args, 'wavelength_slice', None) is not None:
-        centre = 0.5 * (args.wavelength_slice[0] + args.wavelength_slice[1])
-        y_pix, z_pix = instrument.get_q_pixel_limits(wavelength=centre)
-        origin = f"detector pixels at the slice centre wavelength {centre:g} angstrom"
-        return [(np.asarray(y_pix, dtype=float), origin), (np.asarray(z_pix, dtype=float), origin)]
+        from .tof_slices import slice_q_edges
+        y_grid, z_grid = slice_q_edges(instrument, *args.wavelength_slice)
+        origin = "uniform, one pixel wide at the slice centre, covering the slice: the grid of mg_fit"
+        return [(y_grid, origin), (z_grid, origin)]
     events = scipp_da.bins.constituents['data']
     event_qy, event_qz = events.coords['Qy'].values * 10.0, events.coords['Qz'].values * 10.0
     pad = lambda lo, hi: (lo - 1e-9 * max(1.0, abs(hi - lo)), hi + 1e-9 * max(1.0, abs(hi - lo)))

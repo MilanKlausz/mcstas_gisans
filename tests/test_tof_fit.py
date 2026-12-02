@@ -175,11 +175,17 @@ def test_used_pixels_of_a_q_mask():
     instrument = sans2d_instrument()
     slices, _, _ = tof_slices.build_wavelength_slices(instrument, TOF_EDGES, [(6.5, 7.5)], 19.2625)
     wavelength_slice = slices[0]
+    # the Q bin of pixel (256, 60) at the centre wavelength
+    positions = instrument.detector.get_pixel_positions(instrument.sample_detector_distance).reshape(512, 120, 3)
+    q = instrument.calculate_q_from_nexus_positions(positions[256, 60], 7.0)
+    iy = np.searchsorted(wavelength_slice.y_edges, q[1], side='right') - 1
+    iz = np.searchsorted(wavelength_slice.z_edges, q[2], side='right') - 1
     keep = np.zeros(wavelength_slice.q_shape, dtype=bool)
-    keep[256, 60] = True
+    keep[iy, iz] = True
     pixels = wavelength_slice.used_pixels(keep)
     assert pixels.shape == (512, 120)
-    assert 1 <= pixels.sum() <= 4  # the pixels that reach this Q bin at some wavelength of the slice
+    # the pixels that reach this one-pixel-wide Q bin at some wavelength of the slice (+-7 %): a few neighbours
+    assert pixels[256, 60] and 1 <= pixels.sum() <= 6
     assert np.all(wavelength_slice.used_pixels(np.ones_like(keep)) == (wavelength_slice.q_index >= 0).any(axis=1).reshape(512, 120))
 
 
@@ -347,3 +353,54 @@ def test_tof_fit_requires_wavelength_slices_and_no_monitor_t0_correction(tmp_pat
                           "--nxs", "x.nxs", "--experiment_time", "1", "--scan", "radius", "51", "--wavelength_slice", "6", "7",
                           "--output_dir", str(tmp_path)], capture_output=True, text=True)
     assert res.returncode != 0 and "only used for TOF instruments" in res.stderr
+
+
+WIDE_TOF_EDGES = np.arange(5.0, 100.0, 0.1) * 1e-3  # [s], 1.5-15 AA over the SANS2D flight paths
+
+
+@pytest.mark.parametrize("wavelength_slice", [(2.0, 3.0), (6.5, 7.5), (10.0, 12.0)])
+def test_default_slice_grid_covers_every_cell_of_the_slice(wavelength_slice):
+    """Review NEW-04: with the default grid (uniform, one pixel wide at the centre wavelength) every (pixel, TOF bin)
+    of the slice is in a Q bin; with the pixel edges at the centre wavelength (the grid before) 7 % of the events of a
+    2-3 AA slice were lost at the detector edges."""
+    instrument = sans2d_instrument()
+    slices, _, _ = tof_slices.build_wavelength_slices(instrument, WIDE_TOF_EDGES, [wavelength_slice], 19.2625)
+    s = slices[0]
+    centre_wavelengths = tof_slices.tof_bin_wavelengths(instrument, WIDE_TOF_EDGES, 19.2625)
+    cells = (centre_wavelengths >= wavelength_slice[0]) & (centre_wavelengths < wavelength_slice[1])
+    assert np.count_nonzero(cells) > 0
+    assert np.count_nonzero(s.q_index >= 0) == np.count_nonzero(cells)
+    # uniform bins as wide as a pixel at the centre wavelength, edges at integer multiples of the width
+    centre = 0.5 * sum(wavelength_slice)
+    pixel_y, pixel_z = instrument.get_q_pixel_limits(wavelength=centre)
+    for edges, pixel_edges in ((s.y_edges, pixel_y), (s.z_edges, pixel_z)):
+        width = (pixel_edges[-1] - pixel_edges[0]) / (len(pixel_edges) - 1)
+        np.testing.assert_allclose(np.diff(edges), width, rtol=1e-9)
+        np.testing.assert_allclose(edges / width, np.round(edges / width), atol=1e-9)
+
+
+def test_explicit_q_grid_is_used_for_every_slice_and_cells_outside_are_counted(capsys):
+    instrument = sans2d_instrument()
+    y_edges, z_edges = np.linspace(-0.2, 0.2, 41), np.linspace(0.0, 0.3, 31)
+    slices, _, _ = tof_slices.build_wavelength_slices(instrument, WIDE_TOF_EDGES, [(5.0, 6.0), (9.0, 10.0)], 19.2625,
+                                                      q_edges=(y_edges, z_edges))
+    for s in slices:
+        np.testing.assert_array_equal(s.y_edges, y_edges)
+        np.testing.assert_array_equal(s.z_edges, z_edges)
+    assert "cells are outside its Q grid and not used" in capsys.readouterr().out
+    # one axis explicit, the other the default of the slice
+    slices, _, _ = tof_slices.build_wavelength_slices(instrument, WIDE_TOF_EDGES, [(5.0, 6.0)], 19.2625,
+                                                      q_edges=(y_edges, None))
+    np.testing.assert_array_equal(slices[0].y_edges, y_edges)
+    np.testing.assert_array_equal(slices[0].z_edges, tof_slices.slice_q_edges(instrument, 5.0, 6.0)[1])
+
+
+def test_mg_fit_q_bins_options_are_checked():
+    from mcstas_gisans.fit_cli import create_fit_parser as create_argparser
+    from mcstas_gisans.cli_common import check_q_bins_options, q_bin_edges
+    parser = create_argparser()
+    args = parser.parse_args(['x.mcpl', '-i', 'sans2d', '--nxs', 'x.nxs', '--qy_bins', '-0.2', '0.2', '40'])
+    np.testing.assert_allclose(q_bin_edges(args.qy_bins), np.linspace(-0.2, 0.2, 41))
+    assert q_bin_edges(args.qz_bins) is None
+    with pytest.raises(SystemExit):
+        check_q_bins_options(parser, parser.parse_args(['x.mcpl', '-i', 'sans2d', '--nxs', 'x.nxs', '--qz_bins', '0.3', '0.1', '10']))
