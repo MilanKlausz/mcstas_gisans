@@ -50,6 +50,7 @@ This framework facilitates the modelling and analysis of GISANS (Grazing Inciden
    :caption: Architecture & Internals
 
    technical_details
+   coordinate_conventions
    scipp_output_format
    troubleshooting
    known_issues
