@@ -142,7 +142,8 @@ def _settings_json(args: Any) -> str:
     import json
     try:
         from .fit_restart import settings_fingerprint
-        return json.dumps(settings_fingerprint(args), sort_keys=True, default=str)
+        settings = getattr(args, '_settings', None)  # mg_fit: the fingerprint of its command line
+        return json.dumps(settings if settings is not None else settings_fingerprint(args), sort_keys=True, default=str)
     except Exception as error:  # never fail the saving of a result for its provenance
         return f"unavailable: {error!r}"
 

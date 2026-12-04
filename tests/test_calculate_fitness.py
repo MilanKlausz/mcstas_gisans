@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize_scalar
 
+from mcstas_gisans import fit_loss
 from mcstas_gisans.fit import LOSS_FUNCTIONS, calculate_fitness, poisson_deviance_with_mc
 
 RNG = np.random.default_rng(20260924)
@@ -147,35 +148,35 @@ def test_mc_discount_of_few_mc_dominated_pixels():
 def test_mc_warning_when_few_pixels_lower_the_loss(monkeypatch, capsys, loss_function):
     from types import SimpleNamespace
     from mcstas_gisans import fit
-    monkeypatch.setattr(fit, '_MC_WARNING_ISSUED', [False])
+    monkeypatch.setattr(fit_loss, '_MC_WARNING_ISSUED', [False])
     metrics = calculate_fitness(*_few_mc_dominated_pixels())
     assert metrics['mc_to_poisson_variance'] < fit.MC_TO_POISSON_WARNING_RATIO  # the 5% criterion alone is silent
     args = SimpleNamespace(loss_function=loss_function)
-    fit._warn_if_mc_uncertainty_large(metrics, args)
+    fit_loss._warn_if_mc_uncertainty_large(metrics, args)
     out = capsys.readouterr().out
     assert "WARNING" in out and "4.0% of the unmasked pixels" in out
     assert f"lowers the {loss_function} from {metrics[f'{loss_function}_without_mc']:.4g}" in out
-    fit._warn_if_mc_uncertainty_large(metrics, args)  # once per run
+    fit_loss._warn_if_mc_uncertainty_large(metrics, args)  # once per run
     assert capsys.readouterr().out == ""
 
 
 def test_no_mc_warning_for_small_mc_variance(monkeypatch, capsys):
     from types import SimpleNamespace
     from mcstas_gisans import fit
-    monkeypatch.setattr(fit, '_MC_WARNING_ISSUED', [False])
+    monkeypatch.setattr(fit_loss, '_MC_WARNING_ISSUED', [False])
     counts, model, _ = _few_mc_dominated_pixels()  # the same misfit, but small MC variance everywhere
     metrics = calculate_fitness(counts, model, np.sqrt(0.01 * model))
     assert metrics['mc_discount_poisson_deviance'] < fit.MC_DISCOUNT_WARNING_FRACTION
     for loss_function in LOSS_FUNCTIONS:
-        fit._warn_if_mc_uncertainty_large(metrics, SimpleNamespace(loss_function=loss_function))
+        fit_loss._warn_if_mc_uncertainty_large(metrics, SimpleNamespace(loss_function=loss_function))
     assert capsys.readouterr().out == ""
 
 
 def test_mc_warning_for_many_mc_dominated_pixels_also_with_log_residual(monkeypatch, capsys):
     from types import SimpleNamespace
     from mcstas_gisans import fit
-    monkeypatch.setattr(fit, '_MC_WARNING_ISSUED', [False])
+    monkeypatch.setattr(fit_loss, '_MC_WARNING_ISSUED', [False])
     counts, model = _poisson_data(50.0, size=1000)
-    fit._warn_if_mc_uncertainty_large(calculate_fitness(counts, model, np.sqrt(2 * model)),
+    fit_loss._warn_if_mc_uncertainty_large(calculate_fitness(counts, model, np.sqrt(2 * model)),
                                       SimpleNamespace(loss_function='log_residual'))
     assert "95th percentile of their ratio: 2.00" in capsys.readouterr().out

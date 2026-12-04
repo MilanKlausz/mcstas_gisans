@@ -14,6 +14,12 @@ Core Modules
    mcstas_gisans.run
    mcstas_gisans.plot
    mcstas_gisans.fit
+   mcstas_gisans.fit_driver
+   mcstas_gisans.fit_eval
+   mcstas_gisans.fit_data
+   mcstas_gisans.fit_loss
+   mcstas_gisans.fit_plots
+   mcstas_gisans.fit_summary
    mcstas_gisans.fit_optimize
    mcstas_gisans.fit_restart
    mcstas_gisans.fit_continue

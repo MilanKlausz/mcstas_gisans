@@ -15,6 +15,9 @@ import numpy as np
 import pytest
 
 from mcstas_gisans import fit
+from mcstas_gisans import fit_driver
+from mcstas_gisans import fit_eval
+from mcstas_gisans import fit_loss
 from mcstas_gisans.fit import LOSS_FUNCTIONS, calculate_fitness
 
 RNG = np.random.default_rng(20261008)
@@ -137,8 +140,8 @@ def _evaluation_case(monkeypatch):
     y, z = np.meshgrid(0.5 * (y_edges[1:] + y_edges[:-1]), 0.5 * (z_edges[1:] + z_edges[:-1]), indexing='ij')
     rate = 0.05 * np.exp(-((np.abs(y) - 0.03) / 0.01) ** 2) + 0.01   # counts per second (time 1000 s)
     weights_squared = (0.02 * rate) ** 2
-    monkeypatch.setattr(fit, "pack_parameters", lambda args, particle_type: {'instrument': _FakeInstrument(y_edges, z_edges)})
-    monkeypatch.setattr(fit, "simulate_in_this_process", lambda particles, params: {
+    monkeypatch.setattr(fit_eval, "pack_parameters", lambda args, particle_type: {'instrument': _FakeInstrument(y_edges, z_edges)})
+    monkeypatch.setattr(fit_eval, "simulate_in_this_process", lambda particles, params: {
         'pixelHist': rate, 'pixelHistWeightsSquared': weights_squared})
     counts = RNG.poisson(1000 * rate * 1.2 + 4.0).astype(float)     # a 20% too weak model, background 4
     counts[:, :3] = np.nan                                            # masked
@@ -148,7 +151,7 @@ def _evaluation_case(monkeypatch):
 
 def _simulated_profile(monkeypatch, counts, z_edges):
     """The profile of the fake simulation's expected counts (without background) and MC error."""
-    result = fit.simulate_in_this_process(None, None)
+    result = fit_eval.simulate_in_this_process(None, None)
     return fit.qz_band_profile(counts, 1000 * result['pixelHist'], 1000 * np.sqrt(result['pixelHistWeightsSquared']),
                                z_edges, 0.15, 0.17)
 
@@ -251,7 +254,7 @@ def _read_csv(path):
 
 @pytest.mark.parametrize("objective, best", [('2d', 45.0), ('1d', 55.0)])
 def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, best):
-    monkeypatch.setattr(fit, "run_simulation_evaluation", _fake_evaluation)
+    monkeypatch.setattr(fit_driver, "run_simulation_evaluation", _fake_evaluation)
     args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, gif=False, nxs2=None, fit2=None,
                  fit_common=None, fit=[['radius', '50', '40', '60']], fit_integer=None, optimizer='nelder-mead',
                  max_evals=60, xatol=1e-4, fatol=1e-6)
@@ -265,7 +268,7 @@ def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, 
 
 @pytest.mark.parametrize("objective, best", [('2d', '45.0'), ('1d', '55.0')])
 def test_scan_is_sorted_by_the_selected_objective(tmp_path, monkeypatch, capsys, objective, best):
-    monkeypatch.setattr(fit, "run_simulation_evaluation", _fake_evaluation)
+    monkeypatch.setattr(fit_driver, "run_simulation_evaluation", _fake_evaluation)
     args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, scan=[['radius', '45.0', '50.0', '55.0']])
     fit.run_parameter_scan(args, None, 'neutron', None, None, None, None, None)
     rows = _read_csv(os.path.join(str(tmp_path), "scan_summary.csv"))
@@ -316,16 +319,16 @@ def test_1d_objective_needs_unmasked_pixels_in_the_band(monkeypatch):
 
 def test_mc_warning_refers_to_the_minimised_loss(monkeypatch, capsys):
     """With --fit_objective 1d, the Monte Carlo discount of the 1D loss decides (and is reported)."""
-    monkeypatch.setattr(fit, '_MC_WARNING_ISSUED', [False])
+    monkeypatch.setattr(fit_loss, '_MC_WARNING_ISSUED', [False])
     model = np.full(200, 100.0)
     counts = RNG.poisson(model).astype(float)
     metrics = calculate_fitness(counts, model, np.sqrt(0.01 * model))           # pixels: small MC variance
     counts_1d = np.array([100.0, 160.0, 40.0])
     profile = calculate_fitness(counts_1d, np.full(3, 100.0), np.full(3, 60.0))  # profile: MC dominated
     metrics.update({f"{key}_1d": value for key, value in profile.items()})
-    fit._warn_if_mc_uncertainty_large(metrics, argparse.Namespace(loss_function='poisson_deviance', fit_objective='2d'))
+    fit_loss._warn_if_mc_uncertainty_large(metrics, argparse.Namespace(loss_function='poisson_deviance', fit_objective='2d'))
     assert capsys.readouterr().out == ""
-    fit._warn_if_mc_uncertainty_large(metrics, argparse.Namespace(loss_function='poisson_deviance', fit_objective='1d'))
+    fit_loss._warn_if_mc_uncertainty_large(metrics, argparse.Namespace(loss_function='poisson_deviance', fit_objective='1d'))
     out = capsys.readouterr().out
     assert f"lowers the poisson_deviance_1d from {profile['poisson_deviance_without_mc']:.4g}" in out
 

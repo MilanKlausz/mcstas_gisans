@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 
 import mcstas_gisans.fit as fit
-from mcstas_gisans import fit_restart
+from mcstas_gisans import fit_driver
+from mcstas_gisans import fit_optimize, fit_restart
 from mcstas_gisans.fit import run_automated_fit
 
 
@@ -44,8 +45,8 @@ def _mock(monkeypatch, calls, stop_after=None, action=None, batches=None):
         calls.append(dict(grid_point))
         loss = _loss(grid_point)
         return {'poisson_deviance': loss, 'reduced_chi2': loss, 'log_residual': loss, 'mc_to_poisson_variance': 0.0}, {}, {}
-    monkeypatch.setattr(fit, "run_simulation_evaluation", evaluation)
-    monkeypatch.setattr(fit, "simulate_points", simulate_points)
+    monkeypatch.setattr(fit_driver, "run_simulation_evaluation", evaluation)
+    monkeypatch.setattr(fit_driver, "simulate_points", simulate_points)
 
 
 def _args(output_dir, **kwargs):
@@ -127,7 +128,7 @@ def test_de_parallel_simulates_each_generation_together_and_only_the_missing_poi
     _mock(monkeypatch, reference_calls, batches=reference_batches)
     _run(_args(tmp_path / "reference", **kwargs))
     total = len(reference_calls)
-    population = fit.fit_optimize.de_population_size(3, 2)
+    population = fit_optimize.de_population_size(3, 2)
     assert [len(b) for b in reference_batches] == [population] * (total // population)
     assert [g for b in reference_batches for g in b] == reference_calls     # each point simulated once, in order
 
@@ -150,7 +151,7 @@ def test_de_parallel_is_another_valid_de_path(monkeypatch, tmp_path):
     _mock(monkeypatch, [])
     _run(_args(tmp_path / "deferred", max_evals=240, de_parallel=True))
     immediate, deferred = _points(_summary(tmp_path / "immediate")), _points(_summary(tmp_path / "deferred"))
-    population = fit.fit_optimize.de_population_size(3, 2)
+    population = fit_optimize.de_population_size(3, 2)
     assert immediate[:population] == deferred[:population]                  # the same initial population
     assert immediate != deferred
     best = lambda points: min(points, key=lambda p: p[-1])
@@ -380,3 +381,30 @@ def test_leftover_temporary_files_of_a_killed_run_are_removed(monkeypatch, tmp_p
     assert not any(path.exists() for path in leftovers)
     assert (tmp_path / "other.tmp").exists()
     assert _state(tmp_path)['status'] == 'finished'
+
+
+def test_settings_contain_only_options_and_the_instrument(tmp_path):
+    """D-02: with the parser's option names, attributes derived later never enter the settings; the resolved
+    instrument parameters do (a changed default geometry stops a continuation), without the source normalisation."""
+    args = _args(tmp_path, instrument_params={'name': 'sans2d', 'sample_detector_distance': 12.0,
+                                              'source_reference': {'proton_current': 1.0}},
+                 derived_later=[1, 2], tof_slices='<derived>')
+    names = set(vars(_args(tmp_path))) - {'output_dir'}
+    settings = fit_restart.settings_fingerprint(args, names)
+    assert 'derived_later' not in settings and 'tof_slices' not in settings
+    assert settings['instrument_params'] == {'name': 'sans2d', 'sample_detector_distance': 12.0}
+    assert settings['fit'] == _builtin_fit(args)
+
+
+def _builtin_fit(args):
+    return [list(f) for f in args.fit]
+
+
+def test_a_fit_of_an_older_version_continues_unless_new_options_are_used():
+    old = {'fit': [['radius', '50']], 'instrument_params': {'name': 'sans2d', 'source_reference': {'proton_current': 1.0}},
+           'removed_option': None}
+    new = {'fit': [['radius', '50']], 'instrument_params': {'name': 'sans2d'}, 'proton_charge': None, 'qy_bins': None}
+    assert fit_restart._differences(old, new) == []
+    assert fit_restart._differences(old, dict(new, proton_charge='nxs'))          # a new option that is used
+    assert fit_restart._differences(dict(old, removed_option=3), new)              # a removed option that was set
+    assert fit_restart._differences(old, dict(new, instrument_params={'name': 'sans2d', 'pixels': 2}))  # geometry

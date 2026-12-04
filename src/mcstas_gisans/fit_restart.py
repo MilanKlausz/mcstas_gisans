@@ -74,22 +74,52 @@ def _file_names(value: Any) -> Any:
     return os.path.basename(value) if isinstance(value, str) and value else value
 
 
-def settings_fingerprint(args: Any) -> Dict[str, Any]:
+# Entries of the resolved instrument parameters (instrument_params) that do not change the result of a fit: the
+# source normalisation of the McStas model only matters with --proton_charge / --reactor_power, which are options
+NON_RESULT_INSTRUMENT_KEYS = {'source_reference'}
+
+
+def settings_fingerprint(args: Any, option_names: Optional[Any] = None) -> Dict[str, Any]:
     """
-    The settings of a fit: every option except those in NON_RESULT_OPTIONS and private attributes, file options
-    by file name. Computed right after parsing the command line (before mg_fit adds derived attributes).
+    The settings of a fit: every command line option except those in NON_RESULT_OPTIONS, file options by file name,
+    and the resolved instrument parameters (instrument_params: the instrument defaults of this code version with the
+    --instrument_* overrides, so that a changed default geometry stops a continuation), without
+    NON_RESULT_INSTRUMENT_KEYS. option_names: the option names of the parser (review D-02: attributes that mg_fit
+    derives later can then never enter the settings); without it every public attribute of args (older behaviour).
     """
     settings = {}
     for key, value in sorted(vars(args).items()):
         if key.startswith('_') or key in NON_RESULT_OPTIONS:
             continue
+        if option_names is not None and key not in option_names and key != 'instrument_params':
+            continue
+        if key == 'instrument_params' and isinstance(value, dict):
+            value = {k: v for k, v in value.items() if k not in NON_RESULT_INSTRUMENT_KEYS}
         settings[key] = _builtin(_file_names(value) if key in PATH_OPTIONS else value)
     return settings
 
 
+_OFF = (None, False, [], {})
+
+
 def _differences(old: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
+    """The settings that differ. An option that exists on one side only (an option added or removed between code
+    versions, or an attribute recorded by an older mg_fit) counts only if it is set on that side (not None/False/
+    empty), so that a fit started with an older version continues as long as the new options are not used."""
     keys = sorted(set(old) | set(new))
-    return [f"  {key}: {old.get(key, '(not set)')!r} -> {new.get(key, '(not set)')!r}" for key in keys if old.get(key) != new.get(key)]
+    out = []
+    for key in keys:
+        if key not in old or key not in new:
+            if (old if key in old else new)[key] in _OFF:
+                continue
+        elif key == 'instrument_params' and isinstance(old[key], dict) and isinstance(new[key], dict):
+            o = {k: v for k, v in old[key].items() if k not in NON_RESULT_INSTRUMENT_KEYS}
+            n = {k: v for k, v in new[key].items() if k not in NON_RESULT_INSTRUMENT_KEYS}
+            if o == n:
+                continue
+        if old.get(key) != new.get(key):
+            out.append(f"  {key}: {old.get(key, '(not set)')!r} -> {new.get(key, '(not set)')!r}")
+    return out
 
 
 def _write_json_atomic(path: str, data: Dict[str, Any]) -> None:

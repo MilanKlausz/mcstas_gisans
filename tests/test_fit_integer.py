@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import mcstas_gisans.fit as fit
+from mcstas_gisans import fit_driver
 from mcstas_gisans.fit import create_fit_parser, run_automated_fit
 
 
@@ -23,8 +24,8 @@ def _mock_evaluation(monkeypatch, loss_of_point=lambda point: 1.0, calls=None):
         loss = loss_of_point(grid_point)
         return _metrics(loss), {**grid_point, **_metrics(loss)}, {}
 
-    monkeypatch.setattr(fit, "run_simulation_evaluation", mock_run_simulation_evaluation)
-    monkeypatch.setattr(fit, "save_and_print_summary", lambda *args, **kwargs: None)
+    monkeypatch.setattr(fit_driver, "run_simulation_evaluation", mock_run_simulation_evaluation)
+    monkeypatch.setattr(fit_driver, "save_and_print_summary", lambda *args, **kwargs: None)
     return calls
 
 
@@ -197,8 +198,8 @@ def test_tiny_valued_parameter_is_fitted(monkeypatch, tmp_path):
 def _joint_setup(monkeypatch, tmp_path, **kwargs):
     calls = _mock_evaluation(monkeypatch)
     loads = []
-    monkeypatch.setattr(fit, "prepare_experimental_data", lambda args: (np.zeros((5, 5)), np.zeros((5, 5)), np.linspace(-1, 1, 6), np.linspace(0, 1, 6), np.ones((5, 5), dtype=bool), np.zeros((5, 5)), np.zeros((5, 5))))
-    monkeypatch.setattr(fit, "load_and_precondition_particles", lambda args: loads.append(args) or ([], "neutron", None))
+    monkeypatch.setattr(fit_driver, "prepare_experimental_data", lambda args: (np.zeros((5, 5)), np.zeros((5, 5)), np.linspace(-1, 1, 6), np.linspace(0, 1, 6), np.ones((5, 5), dtype=bool), np.zeros((5, 5)), np.zeros((5, 5))))
+    monkeypatch.setattr(fit_driver, "load_and_precondition_particles", lambda args: loads.append(args) or ([], "neutron", None))
     args = _args(tmp_path, filename="dummy.mcpl.gz", nxs="nxs1.nxs",
                  fit_common=[["radius", "51.0", "40.0", "60.0"]], fit=[["latticeParameter", "114.0", "100.0", "130.0"]],
                  nxs2="nxs2.nxs", fit2=[["latticeParameter", "120.0", "100.0", "130.0"]],

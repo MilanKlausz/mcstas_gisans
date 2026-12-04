@@ -233,6 +233,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `mg_fit` is split into the modules `fit_loss`, `fit_summary`, `fit_plots`, `fit_data`, `fit_eval` and
+  `fit_driver`; `fit.py` keeps `main` and `validate_fit_args` and re-exports the public names (pure move: seeded fits of
+  9 configurations give identical outputs).
+- Settings of a fit (continuation): only the command line options and the resolved instrument parameters (not other
+  attributes of the arguments); options added or removed between versions count only if they are set, so unfinished
+  fits of an older version can be continued; `source_reference` of the instrument entry is not part of the settings.
 - `mg_fit --wavelength_slice` (raw ISIS SANS2D files) reads the measured detection events, binned into the TOF bins
   of the file (`nexus_reader.read_sans2d_tof_counts`, the reader of `mg_plot`), instead of the histograms of the data
   acquisition. These leave the last TOF bin (up to the end of the 100 ms frame) empty and bin the event times before

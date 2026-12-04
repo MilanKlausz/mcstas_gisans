@@ -10,6 +10,7 @@ import pytest
 from scipy.optimize._differentialevolution import DifferentialEvolutionSolver
 
 import mcstas_gisans.fit as fit
+from mcstas_gisans import fit_driver
 from mcstas_gisans.fit import replay_de_population, run_automated_fit
 
 
@@ -72,7 +73,7 @@ def _mock(monkeypatch, calls, stop_after=None):
         calls.append(dict(grid_point))
         loss = (grid_point["radius"] - 52.0) ** 2 / 10 + (grid_point["vf"] - 0.6) ** 2 * 50 + 0.2 * grid_point["size"]
         return _metrics(loss), {}, {}
-    monkeypatch.setattr(fit, "run_simulation_evaluation", evaluation)
+    monkeypatch.setattr(fit_driver, "run_simulation_evaluation", evaluation)
 
 
 def _args(output_dir, **kwargs):
