@@ -1,6 +1,6 @@
 """
 Tests for the 1D losses of mg_fit: the Qy profile of the Qz band [--q_min, --q_max]
-(fit.qz_band_profile), its losses (*_1d) and --fit_objective.
+(fit_loss.qz_band_profile), its losses (*_1d) and --fit_objective.
 
 The expected values come from the construction of the data: hand-summed small arrays, Poisson
 counts drawn from a known signal plus a known flat background, and a fake simulation whose 2D and
@@ -15,10 +15,13 @@ import numpy as np
 import pytest
 
 from mcstas_gisans import fit
+from mcstas_gisans import fit_plots
+from mcstas_gisans import fit_data
+from mcstas_gisans import fit_cli
 from mcstas_gisans import fit_driver
 from mcstas_gisans import fit_eval
 from mcstas_gisans import fit_loss
-from mcstas_gisans.fit import LOSS_FUNCTIONS, calculate_fitness
+from mcstas_gisans.fit_loss import LOSS_FUNCTIONS, calculate_fitness
 
 RNG = np.random.default_rng(20261008)
 LOSS_KEYS_1D = [f"{key}_1d" for key in LOSS_FUNCTIONS]
@@ -41,8 +44,8 @@ def _small_case():
 def test_profile_sums_the_used_pixels_of_the_band():
     nxs, sim, mc_error = _small_case()
     # [0.015, 0.035]: from the bin containing 0.015 (1) to the bin containing 0.035 (3)
-    counts, expected, error, n_pixels = fit.qz_band_profile(nxs, sim, mc_error, Z_EDGES, 0.015, 0.035)
-    assert fit.qz_band_indices(0.015, 0.035, Z_EDGES) == (1, 3)
+    counts, expected, error, n_pixels = fit_loss.qz_band_profile(nxs, sim, mc_error, Z_EDGES, 0.015, 0.035)
+    assert fit_loss.qz_band_indices(0.015, 0.035, Z_EDGES) == (1, 3)
     np.testing.assert_array_equal(n_pixels, [2, 3, 0, 2])
     np.testing.assert_allclose(counts[[0, 1, 3]], [1 + 3, 7 + 8 + 9, 19 + 20])
     assert np.isnan(counts[2])    # excluded: no used pixel
@@ -52,14 +55,14 @@ def test_profile_sums_the_used_pixels_of_the_band():
 
 
 def test_band_limits_are_clipped_and_ordered():
-    assert fit.qz_band_indices(0.035, 0.015, Z_EDGES) == (1, 3)
-    assert fit.qz_band_indices(-1.0, 1.0, Z_EDGES) == (0, 5)
-    assert fit.qz_band_indices(0.021, 0.022, Z_EDGES) == (2, 2)
+    assert fit_loss.qz_band_indices(0.035, 0.015, Z_EDGES) == (1, 3)
+    assert fit_loss.qz_band_indices(-1.0, 1.0, Z_EDGES) == (0, 5)
+    assert fit_loss.qz_band_indices(0.021, 0.022, Z_EDGES) == (2, 2)
 
 
 def test_empty_bins_are_left_out_of_the_losses():
     nxs, sim, mc_error = _small_case()
-    counts, expected, error, _ = fit.qz_band_profile(nxs, sim, mc_error, Z_EDGES, 0.015, 0.035)
+    counts, expected, error, _ = fit_loss.qz_band_profile(nxs, sim, mc_error, Z_EDGES, 0.015, 0.035)
     keep = [0, 1, 3]
     assert calculate_fitness(counts, expected, error) == pytest.approx(
         calculate_fitness(counts[keep], expected[keep], error[keep]), nan_ok=True)
@@ -75,10 +78,10 @@ def test_profile_is_the_1d_slice_of_the_comparison_plot(tmp_path, monkeypatch):
     sim_masked = np.where(np.isfinite(nxs), sim, np.nan)    # its hist_sim_masked, shown in the plot
     for q_min, q_max in [(0.015, 0.035), (0.0, 0.06), (0.045, 0.012)]:
         plotted.clear()
-        fit.save_comparison_plot(nxs, np.ones_like(nxs), Y_EDGES, Z_EDGES, sim_masked, np.ones_like(nxs),
+        fit_plots.save_comparison_plot(nxs, np.ones_like(nxs), Y_EDGES, Z_EDGES, sim_masked, np.ones_like(nxs),
                                  Y_EDGES, Z_EDGES, q_min, q_max, [-0.02, 0.02], [0.0, 0.06],
                                  str(tmp_path / "plot.png"), "Sim")
-        counts, expected, _, n_pixels = fit.qz_band_profile(nxs, sim_masked, mc_error, Z_EDGES, q_min, q_max)
+        counts, expected, _, n_pixels = fit_loss.qz_band_profile(nxs, sim_masked, mc_error, Z_EDGES, q_min, q_max)
         used = n_pixels > 0
         np.testing.assert_allclose(plotted[0][used], counts[used])
         np.testing.assert_allclose(plotted[1][used], expected[used])
@@ -94,9 +97,9 @@ def test_background_of_the_profile_scales_with_the_summed_pixels(true_background
     counts[90:110, :] = np.nan            # a masked stripe: bins without used pixels
     counts[:, 10:12] = np.nan             # masked pixels within the band: fewer pixels per bin
     z_edges = np.linspace(0, 1, 41)
-    counts_1d, signal_1d, error_1d, n_pixels = fit.qz_band_profile(counts, signal, np.zeros_like(signal), z_edges, 0.21, 0.59)
+    counts_1d, signal_1d, error_1d, n_pixels = fit_loss.qz_band_profile(counts, signal, np.zeros_like(signal), z_edges, 0.21, 0.59)
     assert set(np.unique(n_pixels)) == {0, 14}   # Qz bins 8-23 without the masked 10, 11
-    background, loss = fit.fit_flat_background(counts_1d, signal_1d, error_1d, 'poisson_deviance', pixels_per_bin=n_pixels)
+    background, loss = fit_loss.fit_flat_background(counts_1d, signal_1d, error_1d, 'poisson_deviance', pixels_per_bin=n_pixels)
     # 180 bins x 14 pixels: the precision is ~sqrt(b / 2500) per pixel
     assert background == pytest.approx(true_background, abs=0.25)
     assert loss == pytest.approx(1.0, abs=0.3)
@@ -108,8 +111,8 @@ def test_pixels_per_bin_of_one_is_the_pixel_fit():
     signal = RNG.uniform(1, 50, size=500)
     counts = RNG.poisson(signal + 3.0).astype(float)
     error = 0.1 * signal
-    plain = fit.fit_flat_background(counts, signal, error, 'poisson_deviance')
-    ones = fit.fit_flat_background(counts, signal, error, 'poisson_deviance', pixels_per_bin=np.ones(500))
+    plain = fit_loss.fit_flat_background(counts, signal, error, 'poisson_deviance')
+    ones = fit_loss.fit_flat_background(counts, signal, error, 'poisson_deviance', pixels_per_bin=np.ones(500))
     assert ones == pytest.approx(plain, rel=1e-6)
 
 
@@ -152,7 +155,7 @@ def _evaluation_case(monkeypatch):
 def _simulated_profile(monkeypatch, counts, z_edges):
     """The profile of the fake simulation's expected counts (without background) and MC error."""
     result = fit_eval.simulate_in_this_process(None, None)
-    return fit.qz_band_profile(counts, 1000 * result['pixelHist'], 1000 * np.sqrt(result['pixelHistWeightsSquared']),
+    return fit_loss.qz_band_profile(counts, 1000 * result['pixelHist'], 1000 * np.sqrt(result['pixelHistWeightsSquared']),
                                z_edges, 0.15, 0.17)
 
 
@@ -166,7 +169,7 @@ def _args(tmp_path, **kw):
 
 def _evaluate(tmp_path, counts, y_edges, z_edges, **kw):
     mask = np.isfinite(counts)
-    return fit.run_simulation_evaluation({'radius': 50.0}, _args(tmp_path, **kw), None, 'neutron', counts,
+    return fit_eval.run_simulation_evaluation({'radius': 50.0}, _args(tmp_path, **kw), None, 'neutron', counts,
                                          np.sqrt(np.nan_to_num(counts)), y_edges, z_edges, mask)
 
 
@@ -199,7 +202,7 @@ def test_1d_objective_fits_the_background_on_the_profile(tmp_path, monkeypatch):
     metrics_1d, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, fit_background=True, q_min=0.15, q_max=0.17,
                                  fit_objective='1d')
     counts_1d, signal_1d, error_1d, n_pixels = _simulated_profile(monkeypatch, counts, z_edges)
-    background_1d, loss_1d = fit.fit_flat_background(counts_1d, signal_1d, error_1d, 'poisson_deviance', pixels_per_bin=n_pixels)
+    background_1d, loss_1d = fit_loss.fit_flat_background(counts_1d, signal_1d, error_1d, 'poisson_deviance', pixels_per_bin=n_pixels)
     assert metrics_1d['background'] == pytest.approx(background_1d)
     assert metrics_1d['poisson_deviance_1d'] == pytest.approx(loss_1d)
     assert metrics_1d['background'] != pytest.approx(metrics_2d['background'], rel=1e-3)
@@ -217,7 +220,7 @@ def test_a_measured_image_in_the_other_orientation_is_an_error_not_transposed(tm
 
 
 def test_raw_pixel_mask_refuses_a_transposed_mask():
-    from mcstas_gisans.fit import raw_pixel_mask
+    from mcstas_gisans.fit_data import raw_pixel_mask
 
     class _Detector:
         pixels_x_nexus, pixels_y_nexus = 6, 4
@@ -258,7 +261,7 @@ def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, 
     args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, gif=False, nxs2=None, fit2=None,
                  fit_common=None, fit=[['radius', '50', '40', '60']], fit_integer=None, optimizer='nelder-mead',
                  max_evals=60, xatol=1e-4, fatol=1e-6)
-    fit.run_automated_fit(args, None, 'neutron', None, None, None, None, None)
+    fit_driver.run_automated_fit(args, None, 'neutron', None, None, None, None, None)
     rows = _read_csv(os.path.join(str(tmp_path), "fit_summary.csv"))
     key = 'poisson_deviance' + ('_1d' if objective == '1d' else '')
     assert float(rows[0]['radius']) == pytest.approx(best, abs=0.1)   # sorted by the selected loss
@@ -270,7 +273,7 @@ def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, 
 def test_scan_is_sorted_by_the_selected_objective(tmp_path, monkeypatch, capsys, objective, best):
     monkeypatch.setattr(fit_driver, "run_simulation_evaluation", _fake_evaluation)
     args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, scan=[['radius', '45.0', '50.0', '55.0']])
-    fit.run_parameter_scan(args, None, 'neutron', None, None, None, None, None)
+    fit_driver.run_parameter_scan(args, None, 'neutron', None, None, None, None, None)
     rows = _read_csv(os.path.join(str(tmp_path), "scan_summary.csv"))
     assert rows[0]['radius'] == best
     out = capsys.readouterr().out
@@ -286,7 +289,7 @@ BASE_ARGV = ["dummy.mcpl.gz", "-i", "d22", "--wavelength_selected", "6.0",
 
 def _validated(extra, monkeypatch):
     from mcstas_gisans.run_cli import parse_args
-    parser = fit.create_fit_parser()
+    parser = fit_cli.create_fit_parser()
     monkeypatch.setattr(sys, "argv", ["mg_fit"] + BASE_ARGV + extra)
     args = parse_args(parser)
     fit.validate_fit_args(args, parser)
@@ -303,7 +306,7 @@ def test_1d_objective_needs_a_qz_band(band, monkeypatch, capsys):
 def test_objective_options_are_accepted(monkeypatch):
     assert _validated([], monkeypatch).fit_objective == '2d'
     args = _validated(['--fit_objective', '1d', '--q_min', '0.15', '--q_max', '0.17'], monkeypatch)
-    assert fit.objective_loss_key(args) == 'poisson_deviance_1d'
+    assert fit_loss.objective_loss_key(args) == 'poisson_deviance_1d'
 
 
 def test_1d_objective_needs_unmasked_pixels_in_the_band(monkeypatch):
@@ -312,9 +315,9 @@ def test_1d_objective_needs_unmasked_pixels_in_the_band(monkeypatch):
             "--alpha", "0.24", "--sample_orientation", "2", "--instrument_detector_centre_offset", "0.290838", "-0.016061",
             "--mask_qz_min_cut", "0.2", "--q_min", "0.15", "--q_max", "0.17", "--fit_objective", "1d"]
     monkeypatch.setattr(sys, "argv", argv)
-    args = parse_args(fit.create_fit_parser())
+    args = parse_args(fit_cli.create_fit_parser())
     with pytest.raises(ValueError, match="no unmasked pixel"):
-        fit.prepare_experimental_data(args)
+        fit_data.prepare_experimental_data(args)
 
 
 def test_mc_warning_refers_to_the_minimised_loss(monkeypatch, capsys):
@@ -334,7 +337,7 @@ def test_mc_warning_refers_to_the_minimised_loss(monkeypatch, capsys):
 
 
 def test_joint_fit_shares_the_particles_only_when_sample_2_differs_in_the_comparison_alone():
-    """fit.particles_can_be_shared (review D-07): --nxs2, --sample_arguments2, --experiment_time2, --background2 keep
+    """fit_driver.particles_can_be_shared (review D-07): --nxs2, --sample_arguments2, --experiment_time2, --background2 keep
     the particles of sample 1; another MCPL file, alpha or intensity factor, or any other option, load them again."""
     base = dict(filename='a.mcpl', alpha=0.24, intensity_factor=1.0, nxs='m1.nxs', sample_arguments='r=50',
                 experiment_time=100.0, background=1.0, nxs2=None, filename2=None, alpha2=None, intensity_factor2=None,
@@ -342,13 +345,13 @@ def test_joint_fit_shares_the_particles_only_when_sample_2_differs_in_the_compar
 
     def secondary(**kw):
         args = argparse.Namespace(**dict(base, **kw))
-        return args, fit.make_secondary_args(args)
-    assert fit.particles_can_be_shared(*secondary())
-    assert fit.particles_can_be_shared(*secondary(nxs2='m2.nxs', sample_arguments2='r=60', experiment_time2=50.0, background2=2.0))
-    assert fit.particles_can_be_shared(*secondary(alpha2=0.24))           # the same value as sample 1
-    assert not fit.particles_can_be_shared(*secondary(filename2='b.mcpl'))
-    assert not fit.particles_can_be_shared(*secondary(alpha2=0.3))
-    assert not fit.particles_can_be_shared(*secondary(intensity_factor2=2.0))
+        return args, fit_driver.make_secondary_args(args)
+    assert fit_driver.particles_can_be_shared(*secondary())
+    assert fit_driver.particles_can_be_shared(*secondary(nxs2='m2.nxs', sample_arguments2='r=60', experiment_time2=50.0, background2=2.0))
+    assert fit_driver.particles_can_be_shared(*secondary(alpha2=0.24))           # the same value as sample 1
+    assert not fit_driver.particles_can_be_shared(*secondary(filename2='b.mcpl'))
+    assert not fit_driver.particles_can_be_shared(*secondary(alpha2=0.3))
+    assert not fit_driver.particles_can_be_shared(*secondary(intensity_factor2=2.0))
     args, args2 = secondary()
     args2.sample_size_x = 0.05                                            # an option make_secondary_args may set later
-    assert not fit.particles_can_be_shared(args, args2)
+    assert not fit_driver.particles_can_be_shared(args, args2)

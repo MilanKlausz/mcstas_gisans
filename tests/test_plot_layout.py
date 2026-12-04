@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from mcstas_gisans import fit, plot
+from mcstas_gisans import fit_plots
 from mcstas_gisans.plotting_utils import split_plot_2d
 
 Y_EDGES = np.linspace(-0.3, 0.3, 8)
@@ -31,7 +32,7 @@ def _fit_comparison_figure(tmp_path, monkeypatch, split_view):
     figures = _capture_closed_figures(monkeypatch)
     hist = np.full((7, 5), 10.0)
     errors = np.ones((7, 5))
-    fit.save_comparison_plot(hist, errors, Y_EDGES, Z_EDGES, 2 * hist, errors, Y_EDGES, Z_EDGES,
+    fit_plots.save_comparison_plot(hist, errors, Y_EDGES, Z_EDGES, 2 * hist, errors, Y_EDGES, Z_EDGES,
                              0.3, 0.6, [-0.3, 0.3], [0.0, 1.0], str(tmp_path / f"c_{split_view}.png"), "Sim", 1.0,
                              split_view=split_view)
     monkeypatch.undo()
@@ -43,7 +44,7 @@ def _fit_joint_figure(tmp_path, monkeypatch, split_view):
     hist = np.full((7, 5), 10.0)
     errors = np.ones((7, 5))
     sample = (hist, errors, Y_EDGES, Z_EDGES, 2 * hist, errors, Y_EDGES, Z_EDGES)
-    fit.save_joint_comparison_plot(*sample, *sample, 0.3, 0.6, [-0.3, 0.3], [0.0, 1.0],
+    fit_plots.save_joint_comparison_plot(*sample, *sample, 0.3, 0.6, [-0.3, 0.3], [0.0, 1.0],
                                    str(tmp_path / f"j_{split_view}.png"), split_view=split_view)
     monkeypatch.undo()
     return figures[0]

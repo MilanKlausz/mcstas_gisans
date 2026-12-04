@@ -11,6 +11,9 @@ import numpy as np
 import pytest
 
 from mcstas_gisans import fit, tof_slices
+from mcstas_gisans import fit_loss
+from mcstas_gisans import fit_eval
+from mcstas_gisans import fit_data
 from mcstas_gisans.fit_cli import create_fit_parser
 from mcstas_gisans.instrument import Instrument
 from mcstas_gisans.instrument_defaults import get_instrument_parameters, instrument_defaults
@@ -145,7 +148,7 @@ def _tof_args(monkeypatch, nxs, extra):
     parser = create_fit_parser()
     args = parse_args(parser)
     fit.validate_fit_args(args, parser)
-    fit.prepare_experimental_data(args)
+    fit_data.prepare_experimental_data(args)
     return args
 
 
@@ -173,7 +176,7 @@ def test_measured_counts_of_the_band_are_those_of_its_pixels(tmp_path, monkeypat
         assert 0 < profile_pixels.sum() < selection.sum()
         assert np.nansum(wavelength_slice.profile_hist_nxs) == pytest.approx(np.sum(counts[profile_pixels][mapped[profile_pixels]]))
     # the simulated angle range is not needed here; the mask view of the slices has the profile of the band
-    assert fit.has_qz_band(args)
+    assert fit_loss.has_qz_band(args)
 
 
 def _fake_result(wavelength_slice, rng):
@@ -199,13 +202,13 @@ def test_intensity_factor_spectrum_multiplies_the_simulated_tof_bins(tmp_path, m
 
     result = _fake_result(args.tof_slices[0], np.random.default_rng(2))
     args.output_dir, args.png = str(tmp_path), False
-    metrics, _, _ = fit.evaluate_wavelength_slices({'radius': 51}, args, result, save_simulation_output=True)
+    metrics, _, _ = fit_eval.evaluate_wavelength_slices({'radius': 51}, args, result, save_simulation_output=True)
     saved = [np.load(tmp_path / f"sim_radius_51{suffix}.npz") for suffix in ('', '_slice2')]
     # the same evaluation without the spectrum but with the multiplied histograms
     calibrated = {'tofHist': result['tofHist'] * factors, 'tofHistWeightsSquared': result['tofHistWeightsSquared'] * factors**2}
     args.tof_intensity_factors = None
-    reference, _, _ = fit.evaluate_wavelength_slices({'radius': 52}, args, calibrated, save_simulation_output=False)
-    for key in fit.loss_keys(reference):
+    reference, _, _ = fit_eval.evaluate_wavelength_slices({'radius': 52}, args, calibrated, save_simulation_output=False)
+    for key in fit_loss.loss_keys(reference):
         assert metrics[key] == pytest.approx(reference[key], rel=1e-12, nan_ok=True)
     for wavelength_slice, npz in zip(args.tof_slices, saved):
         np.testing.assert_allclose(npz['hist'], wavelength_slice.to_q(calibrated['tofHist']), rtol=1e-12)
@@ -237,11 +240,11 @@ def test_monochromatic_exit_angle_band(monkeypatch):
     wavelength), --band_exit_angle sums the pixels of its band in the 1D profile."""
     monkeypatch.setattr(sys, "argv", ["mg_fit"] + D22_ARGS)
     plain = parse_args(create_fit_parser())
-    hist, _, _, z_edges, mask_plain, _, _ = fit.prepare_experimental_data(plain)
+    hist, _, _, z_edges, mask_plain, _, _ = fit_data.prepare_experimental_data(plain)
     monkeypatch.setattr(sys, "argv", ["mg_fit"] + D22_ARGS + ["--mask_exit_angle_band", "0.0", "0.3",
                                                               "--band_exit_angle", "0.1", "0.2"])
     args = parse_args(create_fit_parser())
-    hist_band, _, _, _, mask, _, _ = fit.prepare_experimental_data(args)
+    hist_band, _, _, _, mask, _, _ = fit_data.prepare_experimental_data(args)
     instrument = Instrument(get_instrument_parameters(args), 0.24, 6.0, 2)
     rotate = instrument.detector.coords.rotate_detector_image
     band = rotate(exit_angle_band_pixels(instrument, 6.0, (0.0, 0.3)))
@@ -249,7 +252,7 @@ def test_monochromatic_exit_angle_band(monkeypatch):
     assert 0 < mask.sum() < mask_plain.sum()
     np.testing.assert_array_equal(args.band_pixels, rotate(exit_angle_band_pixels(instrument, 6.0, (0.1, 0.2))))
     # the profile of the band: the unmasked pixels of the band per Qy bin
-    counts, _, _, n_pixels = fit.qz_band_profile(hist_band, hist_band, np.zeros_like(hist_band), z_edges, 0.0, 0.0,
+    counts, _, _, n_pixels = fit_loss.qz_band_profile(hist_band, hist_band, np.zeros_like(hist_band), z_edges, 0.0, 0.0,
                                                  band=args.band_pixels)
     used = np.isfinite(hist_band) & args.band_pixels
     np.testing.assert_array_equal(n_pixels, used.sum(axis=1))
@@ -281,4 +284,4 @@ def test_1d_objective_accepts_the_exit_angle_band(monkeypatch):
     parser = create_fit_parser()
     args = parse_args(parser)
     fit.validate_fit_args(args, parser)
-    assert fit.objective_loss_key(args) == 'poisson_deviance_1d'
+    assert fit_loss.objective_loss_key(args) == 'poisson_deviance_1d'

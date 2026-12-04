@@ -270,7 +270,7 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
 
 def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], Optional[Tuple[Dict[str, Any], Dict[str, Any]]]]:
     """
-    Load simulation datasets from .h5 (and legacy .npz) files, each with the instrument
+    Load simulation datasets from .h5, .nxs (TOF events) and .npz files (Q histograms, e.g. the wavelength slices of mg_fit), each with the instrument
     configuration stored in the file itself. Returns (datasets, reference) where reference
     is the (instrument_parameters, settings) of the first .h5 file (or None).
     """
@@ -311,7 +311,7 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
                 hist_error = instrument.detector.coords.rotate_detector_image(raw_err)
 
         elif filename.endswith('.npz'):
-            # Legacy Q-histogram files of the dev branch: hist shape (Qy, Qz[, Qx])
+            # Q-histogram files (mg_fit's wavelength slices, best_fit*.npz): hist shape (Qy, Qz[, Qx])
             data = np.load(filename)
             hist = data['hist']
             hist_error = data['error'] if 'error' in data else np.sqrt(hist)

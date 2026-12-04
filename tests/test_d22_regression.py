@@ -17,7 +17,7 @@ import pytest
 
 from mcstas_gisans import plot
 from mcstas_gisans.experiment_time import upscale_simple
-from mcstas_gisans.fit import calculate_fitness
+from mcstas_gisans.fit_loss import calculate_fitness
 from mcstas_gisans.masking import get_mask
 from mcstas_gisans.plot_cli import create_argparser
 

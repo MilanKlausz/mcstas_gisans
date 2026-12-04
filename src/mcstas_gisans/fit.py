@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 
 """
-Executes automated parameter fitting or parameter scans (grid sweeps) of BornAgain
-simulations, evaluates the match against experimental NeXus data, and outputs fit metrics.
-
-The implementation is split into fit_loss, fit_summary, fit_plots, fit_data, fit_eval and fit_driver (review D-01);
-the names are re-exported here.
+mg_fit: automated parameter fitting or parameter scans (grid sweeps) of BornAgain simulations against measured NeXus
+data: the command line checks (validate_fit_args) and main(). The implementation is in fit_driver (fits, joint fits,
+scans), fit_eval (one evaluation), fit_data (measured data, masks, slices, exposure, particles), fit_loss, fit_plots,
+fit_summary, fit_restart, fit_optimize, fit_continue and fit_compare.
 """
 
 import argparse
@@ -14,46 +13,13 @@ import os
 from typing import Any
 from . import fit_restart
 from .exposure import check_exposure_options, has_exposure
-from .fit_cli import create_fit_parser, parse_fit_arguments, parse_scan_arguments  # noqa: F401 (re-exported)
-from .fit_continue import known_population_objective, load_de_continuation, replay_de_population  # noqa: F401 (re-exported)
+from .fit_cli import create_fit_parser
 from .fit_data import (_set_simulated_angle_range, load_and_precondition_particles, prepare_experimental_data, resolve_exposure)
 from .fit_driver import parse_joint_fit_arguments, run_automated_fit, run_parameter_scan
 from .fit_loss import band_description, has_qz_band, qz_band_profile
 from .masking import save_view_masks_plot
 from .parameters import set_outgoing_directions_from_sampling
 from .run_cli import parse_args as parse_run_args
-from .fit_loss import (  # noqa: F401 (re-exported)
-    LOSS_FUNCTIONS,
-    MC_DIAGNOSTICS,
-    MC_DISCOUNT_WARNING_FRACTION,
-    MC_TO_POISSON_WARNING_RATIO,
-    background_entries,
-    calculate_fitness,
-    combine_slice_metrics,
-    fit_flat_background,
-    loss_keys,
-    objective_loss_key,
-    poisson_deviance_with_mc,
-    qz_band_indices)
-from .fit_summary import (  # noqa: F401 (re-exported)
-    convert_val,
-    format_fit_value,
-    format_time,
-    save_and_print_summary,
-    save_summary_csv)
-from .fit_plots import (  # noqa: F401 (re-exported)
-    create_fit_evolution_gif,
-    format_parameter_label,
-    profile_plot_data,
-    save_comparison_plot,
-    save_joint_comparison_plot)
-from .fit_data import measurement_time, prepare_tof_experimental_data, raw_pixel_mask  # noqa: F401 (re-exported)
-from .fit_eval import (  # noqa: F401 (re-exported)
-    evaluate_wavelength_slices,
-    run_simulation_evaluation,
-    simulate_points,
-    simulation_params)
-from .fit_driver import COMPARISON_ONLY_OPTIONS, make_secondary_args, particles_can_be_shared  # noqa: F401 (re-exported)
 
 
 def validate_fit_args(args: Any, parser: argparse.ArgumentParser) -> None:

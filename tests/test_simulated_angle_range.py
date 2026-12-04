@@ -11,6 +11,9 @@ import copy
 import numpy as np
 import pytest
 
+from mcstas_gisans import run_cli
+from mcstas_gisans import fit_driver
+from mcstas_gisans import fit_data
 from mcstas_gisans.instrument import Instrument
 from mcstas_gisans.instrument_defaults import instrument_defaults
 from mcstas_gisans.parameters import neutron_angle_windows, angle_window_margin
@@ -159,19 +162,18 @@ def _prepare_paper_fit(monkeypatch, factor, extra=()):
     import io
     import contextlib
     import sys
-    from mcstas_gisans import fit
     from mcstas_gisans.fit_cli import create_fit_parser
     argv = PAPER_ARGV + ["--simulate_mask_angle_range_factor", str(factor)] + list(extra)
     if not any(a.startswith('--outgoing_directions') or a == '--sampling' for a in argv):
         argv += ["--outgoing_directions", "5"]
     monkeypatch.setattr(sys, "argv", argv)
-    args = fit.parse_run_args(create_fit_parser())
+    args = run_cli.parse_args(create_fit_parser())
     with contextlib.redirect_stdout(io.StringIO()):
-        _, _, _, _, mask, _, _ = fit.prepare_experimental_data(args)
-        particles, particle_type, _ = fit.load_and_precondition_particles(args)
+        _, _, _, _, mask, _, _ = fit_data.prepare_experimental_data(args)
+        particles, particle_type, _ = fit_data.load_and_precondition_particles(args)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        fit._set_simulated_angle_range(args, particles, particle_type)
+        fit_data._set_simulated_angle_range(args, particles, particle_type)
     return args, particles, particle_type, mask, out.getvalue()
 
 
@@ -217,17 +219,16 @@ def test_joint_fit_sample_2_gets_its_own_windows(monkeypatch):
     """args2 of a joint fit is a copy of args: prepare_experimental_data sets its own region (or none)."""
     import io
     import contextlib
-    from mcstas_gisans import fit
     args, _, _, _, _ = _prepare_paper_fit(monkeypatch, 'auto', ["--nxs2", "data/paper/d22_measurement/073174.nxs"])
-    args2 = fit.make_secondary_args(args)
+    args2 = fit_driver.make_secondary_args(args)
     args2.mask_qz_max_cut = 0.09
     with contextlib.redirect_stdout(io.StringIO()):
-        fit.prepare_experimental_data(args2)
+        fit_data.prepare_experimental_data(args2)
     assert args2.angle_window_region == args2.mask_angle_range != args.mask_angle_range
     args.simulate_mask_angle_range_factor = 1.5
-    args2 = fit.make_secondary_args(args)
+    args2 = fit_driver.make_secondary_args(args)
     with contextlib.redirect_stdout(io.StringIO()):
-        fit.prepare_experimental_data(args2)
+        fit_data.prepare_experimental_data(args2)
     assert args2.angle_window_region is None
 
 
@@ -348,7 +349,7 @@ def test_skipped_direction_rectangles_mask_exactly_those_bins():
 @pytest.mark.parametrize("orientation", [1, 2])
 def test_raw_pixel_mask_maps_back_to_the_compared_image(orientation):
     """raw_pixel_mask is the mask of the compared (rotated) image in the raw pixel frame of the ray tracing."""
-    from mcstas_gisans.fit import raw_pixel_mask
+    from mcstas_gisans.fit_data import raw_pixel_mask
     instrument = Instrument(copy.deepcopy(instrument_defaults['d22']), 0.4, 6.0, orientation)
     det = instrument.detector
     rng = np.random.default_rng(orientation)

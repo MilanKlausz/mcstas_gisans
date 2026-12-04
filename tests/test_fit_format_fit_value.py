@@ -1,7 +1,8 @@
 """
-Tests for fit.format_fit_value (the display of fitted parameter values).
+Tests for fit_summary.format_fit_value (the display of fitted parameter values).
 """
-from mcstas_gisans.fit import format_fit_value
+from mcstas_gisans import fit_summary
+from mcstas_gisans.fit_summary import format_fit_value
 
 
 def test_format_fit_value_typical_magnitude():

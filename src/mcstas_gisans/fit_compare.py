@@ -41,18 +41,17 @@ def _fit_args(dg: Any) -> argparse.Namespace:
     """The options of the fit from the provenance of its saved simulation (derived arrays are left out)."""
     values = json.loads(dg['provenance']['cli_args_json'].value)
     values = {k: v for k, v in values.items() if not (isinstance(v, str) and v.startswith('<'))}
-    # file options given as relative paths: relative to the directory the fit ran in (recorded since 2026-12)
-    cwd = dg['provenance']['working_directory'].value if 'working_directory' in dg['provenance'] else None
+    # file options given as relative paths: relative to the directory the fit ran in
+    cwd = dg['provenance']['working_directory'].value
     for key in ('nxs', 'nxs2', 'filename', 'filename2', 'intensity_factor_spectrum'):
         value = values.get(key)
         if value is None:
             continue
         paths = [value] if isinstance(value, str) else list(value)
-        resolved = [p if os.path.isabs(p) or os.path.exists(p) or cwd is None else os.path.join(cwd, p) for p in paths]
+        resolved = [p if os.path.isabs(p) else os.path.join(cwd, p) for p in paths]
         missing = [p for p in resolved if not os.path.exists(p)]
         if missing and key.startswith('nxs'):
-            raise FileNotFoundError(f"--{key} of the fit not found: {missing} (relative paths are relative to the directory "
-                                    f"the fit ran in" + (f", {cwd})" if cwd else "; run mg_plot from there)"))
+            raise FileNotFoundError(f"--{key} of the fit not found: {missing}")
         values[key] = resolved[0] if isinstance(value, str) else resolved
     args = argparse.Namespace(**values)
     args.png, args.mask_view, args.gif = False, False, False
@@ -78,8 +77,7 @@ def load_fit(directory: str, verbose: bool = False) -> Dict[str, Any]:
     if not files:
         npz = [name for name in os.listdir(directory) if name.startswith('best_fit') and name.endswith('.npz')]
         raise ValueError(f"{directory}: no best_fit.h5" + (" (a TOF fit: show its best_fit*.npz with mg_plot -f)" if npz else
-                         " (made by mg_fit at the end of a fit since 2026-12; run the fit again with a larger --max_evals "
-                         "to continue it, or simulate the best point with mg_run)"))
+                         " (made by mg_fit at the end of a finished fit unless --no_save_best)"))
     record = _best_record(directory, result['best_eval_index'])
     objective = result.get('objective', 'poisson_deviance')
     joint = len(files) == 2

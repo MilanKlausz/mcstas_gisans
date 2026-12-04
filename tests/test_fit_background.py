@@ -1,5 +1,5 @@
 """
-Tests for fit.fit_flat_background (--fit_background).
+Tests for fit_loss.fit_flat_background (--fit_background).
 
 The expected values come from the construction of the data, not from the implementation: Poisson
 counts drawn from a known signal plus a known flat background must give back that background,
@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 
 from mcstas_gisans import fit
-from mcstas_gisans.fit import fit_flat_background
+from mcstas_gisans import fit_loss
+from mcstas_gisans.fit_loss import fit_flat_background
 from mcstas_gisans.fit_cli import create_fit_parser
 
 RNG = np.random.default_rng(20261006)

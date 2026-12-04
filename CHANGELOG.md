@@ -50,7 +50,7 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   index, so the results equal those of a single node with the same `--seed`; a fit continued on another number of
   nodes goes on from its cache. A failing worker node's chunks are processed by the other nodes. TOF event output
   (`mg_run` of a TOF instrument) works on several nodes too: the event chunks go to a directory next to the output
-  file, which must be on a filesystem shared by the nodes. See the DMSC cluster page.
+  file, which must be on a filesystem shared by the nodes. See the cluster page.
 - `mg_fit --de_parallel`: population-parallel Differential Evolution. All members of a generation are simulated
   together (scipy's "deferred" updating), their neutrons in one pool of chunks on all processes and nodes, so many
   nodes stay busy. Its trial points differ from the default ("immediate" updating), so it is a different, equally
@@ -240,11 +240,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 
 ### Changed
 - `mg_fit` is split into the modules `fit_loss`, `fit_summary`, `fit_plots`, `fit_data`, `fit_eval` and
-  `fit_driver`; `fit.py` keeps `main` and `validate_fit_args` and re-exports the public names (pure move: seeded fits of
-  9 configurations give identical outputs).
+  `fit_driver`; `fit.py` keeps only `main` and `validate_fit_args` (pure move: seeded fits of 9 configurations give
+  identical outputs).
 - Settings of a fit (continuation): only the command line options and the resolved instrument parameters (not other
-  attributes of the arguments); options added or removed between versions count only if they are set, so unfinished
-  fits of an older version can be continued; `source_reference` of the instrument entry is not part of the settings.
+  attributes of the arguments); `source_reference` of the instrument entry is not part of the settings.
+- Documentation: one page for computing clusters (general part, then the notes for the DMSC cluster and for LUMI)
+  instead of the DMSC page.
 - `mg_fit --wavelength_slice` (raw ISIS SANS2D files) reads the measured detection events, binned into the TOF bins
   of the file (`nexus_reader.read_sans2d_tof_counts`, the reader of `mg_plot`), instead of the histograms of the data
   acquisition. These leave the last TOF bin (up to the end of the 100 ms frame) empty and bin the event times before

@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+from mcstas_gisans import fit_plots
 from mcstas_gisans.plotting_utils import split_plot_2d
 
 Y_EDGES = np.linspace(-0.3, 0.3, 8)  # 7 bins: the middle one, [-0.043, 0.043], is across Qy = 0
@@ -81,7 +82,6 @@ def test_mg_plot_split_view_validation(tmp_path, extra, message):
 
 def test_fit_comparison_plot_split_view(tmp_path, monkeypatch):
     """mg_fit's comparison plot: one split map (measurement left, simulation right) above the 1D slice."""
-    from mcstas_gisans import fit
     figures = []
     monkeypatch.setattr(plt, "close", lambda fig=None: figures.append(fig))
     hist_nxs = np.full((7, 5), 10.0)
@@ -89,7 +89,7 @@ def test_fit_comparison_plot_split_view(tmp_path, monkeypatch):
     errors = np.ones((7, 5))
     for split_view in (False, True):
         savename = str(tmp_path / f"comparison_{split_view}.png")
-        fit.save_comparison_plot(hist_nxs, errors, Y_EDGES, Z_EDGES, hist_sim, errors, Y_EDGES, Z_EDGES,
+        fit_plots.save_comparison_plot(hist_nxs, errors, Y_EDGES, Z_EDGES, hist_sim, errors, Y_EDGES, Z_EDGES,
                                  0.3, 0.6, [-0.3, 0.3], [0.0, 1.0], savename, "Sim", 1.0, split_view=split_view)
         assert os.path.exists(savename)
     plain, split = figures

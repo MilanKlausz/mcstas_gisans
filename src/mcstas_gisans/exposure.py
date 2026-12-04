@@ -120,11 +120,7 @@ def source_reference(args, instrument_params: Dict[str, Any], quantity: str) -> 
     explicit = getattr(args, 'source_reference', None)
     if explicit is not None:
         return float(explicit)
-    reference = (instrument_params or {}).get('source_reference')
-    if reference is None:  # parameters stored in a simulation file made before source_reference existed
-        from .instrument_defaults import instrument_defaults
-        reference = instrument_defaults.get((instrument_params or {}).get('name'), {}).get('source_reference')
-    reference = reference or {}
+    reference = (instrument_params or {}).get('source_reference') or {}
     if quantity not in reference:
         option = '--proton_charge' if quantity == 'proton_current' else '--reactor_power'
         unit = 'uA' if quantity == 'proton_current' else 'MW'

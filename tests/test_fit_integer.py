@@ -9,7 +9,8 @@ import pytest
 
 import mcstas_gisans.fit as fit
 from mcstas_gisans import fit_driver
-from mcstas_gisans.fit import create_fit_parser, run_automated_fit
+from mcstas_gisans.fit_cli import create_fit_parser
+from mcstas_gisans.fit_driver import run_automated_fit
 
 
 def _metrics(loss):

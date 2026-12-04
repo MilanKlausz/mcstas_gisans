@@ -142,7 +142,7 @@ def test_sampling_cli_mg_run(monkeypatch, option, rays_per_pixel):
 
 def test_sampling_cli_mg_fit(monkeypatch):
     """mg_fit uses the run parser; the grid follows the (mask) angle range set into args.angle_range."""
-    from mcstas_gisans.fit import create_fit_parser
+    from mcstas_gisans.fit_cli import create_fit_parser
     from mcstas_gisans.parameters import set_outgoing_directions_from_sampling
     monkeypatch.setattr(sys, "argv", D22_RUN_ARGV + ["--sampling", "standard", "--nxs", "dummy.nxs", "--scan", "radius", "51"])
     args = parse_args(create_fit_parser())

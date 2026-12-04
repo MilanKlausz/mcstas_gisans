@@ -9,9 +9,10 @@ import numpy as np
 import pytest
 from scipy.optimize._differentialevolution import DifferentialEvolutionSolver
 
-import mcstas_gisans.fit as fit
+from mcstas_gisans import fit_continue
 from mcstas_gisans import fit_driver
-from mcstas_gisans.fit import replay_de_population, run_automated_fit
+from mcstas_gisans.fit_continue import replay_de_population
+from mcstas_gisans.fit_driver import run_automated_fit
 
 
 def _toy_loss(x):
@@ -124,7 +125,7 @@ def test_continued_fit_starts_from_the_stopped_population(monkeypatch, tmp_path)
     indices = sorted(int(r['eval_index']) for r in rows)
     assert indices == list(range(1, 16 + len(calls)))     # the earlier evaluations are kept, the numbering continues
     assert len(calls) == 18                               # the recovered population is not simulated again
-    recovered = fit.load_de_continuation(str(first), ["radius", "vf", "size"], "poisson_deviance", 6)
+    recovered = fit_continue.load_de_continuation(str(first), ["radius", "vf", "size"], "poisson_deviance", 6)
     first_points = [tuple(p) for p in recovered['population']]
     assert all(tuple(float(c[name]) for name in ("radius", "vf", "size")) not in first_points for c in calls[:6])
     best_first = min(float(r['poisson_deviance']) for r in _summary(first))
@@ -139,7 +140,7 @@ def test_continuation_reads_a_finished_summary_with_the_printed_table(tmp_path):
         "", "--- Optimization Results (Sorted by poisson_deviance) ---", "radius | vf | eval_index", "Total Runtime: 1h 0m 0s (3600.00s)",
         "  background = 1.0 (sample 1), 2.0 (sample 2) [counts per pixel]"]
     path.write_text("\n".join(lines) + "\n")
-    c = fit.load_de_continuation(str(path), ["radius", "vf"], "poisson_deviance", 5)
+    c = fit_continue.load_de_continuation(str(path), ["radius", "vf"], "poisson_deviance", 5)
     assert c['last_eval_index'] == 5 and len(c['records']) == 5
     assert c['energies'][0] == 5.0 and c['population'][0, 0] == 55.0
 

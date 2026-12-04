@@ -13,9 +13,10 @@ import numpy as np
 import pytest
 
 import mcstas_gisans.fit as fit
+from mcstas_gisans import fit_summary
 from mcstas_gisans import fit_driver
 from mcstas_gisans import fit_optimize, fit_restart
-from mcstas_gisans.fit import run_automated_fit
+from mcstas_gisans.fit_driver import run_automated_fit
 
 
 class _Stop(Exception):
@@ -351,17 +352,17 @@ def test_sigterm_in_a_worker_process_only_exits(monkeypatch, tmp_path):
 def test_summary_csv_is_replaced_atomically(tmp_path, monkeypatch):
     """fit_summary.csv is written to a temporary file and renamed (review D-04): a kill while writing leaves the
     previous complete table, and no temporary file stays behind."""
-    fit.save_summary_csv([{'a': 1, 'loss': 0.5}], str(tmp_path), "fit_summary.csv")
+    fit_summary.save_summary_csv([{'a': 1, 'loss': 0.5}], str(tmp_path), "fit_summary.csv")
     first = (tmp_path / "fit_summary.csv").read_text()
 
     def killed_rename(src, dst):
         raise KeyboardInterrupt("killed while writing")
     monkeypatch.setattr(fit.os, "replace", killed_rename)
     with pytest.raises(KeyboardInterrupt):
-        fit.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
+        fit_summary.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
     assert (tmp_path / "fit_summary.csv").read_text() == first
     monkeypatch.undo()
-    fit.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
+    fit_summary.save_summary_csv([{'a': 1, 'loss': 0.5}, {'a': 2, 'loss': 0.4}], str(tmp_path), "fit_summary.csv")
     assert len((tmp_path / "fit_summary.csv").read_text().splitlines()) == 3
     leftovers = [p.name for p in tmp_path.iterdir() if p.name.endswith('.tmp')]
     assert len(leftovers) <= 1  # only the one of the simulated kill (a real kill leaves at most that one)
@@ -400,11 +401,8 @@ def _builtin_fit(args):
     return [list(f) for f in args.fit]
 
 
-def test_a_fit_of_an_older_version_continues_unless_new_options_are_used():
-    old = {'fit': [['radius', '50']], 'instrument_params': {'name': 'sans2d', 'source_reference': {'proton_current': 1.0}},
-           'removed_option': None}
-    new = {'fit': [['radius', '50']], 'instrument_params': {'name': 'sans2d'}, 'proton_charge': None, 'qy_bins': None}
-    assert fit_restart._differences(old, new) == []
-    assert fit_restart._differences(old, dict(new, proton_charge='nxs'))          # a new option that is used
-    assert fit_restart._differences(dict(old, removed_option=3), new)              # a removed option that was set
-    assert fit_restart._differences(old, dict(new, instrument_params={'name': 'sans2d', 'pixels': 2}))  # geometry
+def test_every_setting_counts():
+    old = {'fit': [['radius', '50']], 'instrument_params': {'name': 'sans2d'}}
+    assert fit_restart._differences(old, dict(old)) == []
+    assert fit_restart._differences(old, dict(old, proton_charge=None))           # an option on one side only
+    assert fit_restart._differences(old, dict(old, instrument_params={'name': 'sans2d', 'pixels': 2}))  # geometry

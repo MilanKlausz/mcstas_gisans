@@ -248,9 +248,7 @@ go on), the parallel options and the plot options may change. File options
 (``--nxs``, the MCPL file, ``--model``) are compared by file name, so a fit can
 be continued on another machine. The settings are the command line options and
 the resolved instrument parameters (so a fit stops if a default of the instrument
-geometry changed in the code); an option that a newer version added (or
-removed) only counts if it is used, so a fit started with an older version can be
-continued with a newer one. Without ``--seed``, the seed of the fit is
+geometry changed in the code). Without ``--seed``, the seed of the fit is
 used. If the optimiser nevertheless requests another point than the stored one
 (e.g. after an update of scipy), ``mg_fit`` prints a warning, discards the
 remaining stored evaluations and goes on with simulations from that point.

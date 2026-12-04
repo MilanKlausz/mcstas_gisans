@@ -10,6 +10,8 @@ import h5py
 import numpy as np
 import pytest
 
+from mcstas_gisans import fit_driver
+from mcstas_gisans import fit_data
 from mcstas_gisans import exposure
 from mcstas_gisans.exposure import (add_exposure_options, check_exposure_options, equivalent_experiment_time,
                                     read_proton_charge, read_reactor_power)
@@ -109,15 +111,14 @@ def test_mg_plot_scales_with_the_equivalent_time(monkeypatch):
 
 
 def test_mg_fit_uses_the_equivalent_time_and_compares_the_given_time_with_the_files(tmp_path):
-    from mcstas_gisans import fit
     files = [_isis_file(tmp_path / 'a.nxs', 40.0, duration=3807.0)]
     args = argparse.Namespace(experiment_time=None, proton_charge='nxs', reactor_power=None, source_reference=None,
                               nxs=files, instrument_params=resolve_instrument_parameters('sans2d'))
-    fit.resolve_exposure(args)
+    fit_data.resolve_exposure(args)
     assert args.experiment_time == pytest.approx(40.0 * 3600.0)
-    assert fit.measurement_time(args) is None      # no time given: nothing to compare with the duration of the files
+    assert fit_data.measurement_time(args) is None      # no time given: nothing to compare with the duration of the files
     # joint fits: sample 2 takes the proton charge of its own files
     args.nxs2 = [_isis_file(tmp_path / 'b.nxs', 10.0)]
-    args2 = fit.make_secondary_args(args)
+    args2 = fit_driver.make_secondary_args(args)
     assert args2.experiment_time == pytest.approx(10.0 * 3600.0)
     assert args.experiment_time == pytest.approx(40.0 * 3600.0)

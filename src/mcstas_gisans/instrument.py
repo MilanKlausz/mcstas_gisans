@@ -99,15 +99,14 @@ class Instrument:
         self.sample_normal_lab = np.array(coords.bornagain_to_nexus(0.0, 0.0, 1.0), dtype=np.float64)
         self.incident_direction_lab = np.array(coords.bornagain_to_nexus(*self.calculate_incident_direction()), dtype=np.float64)
 
-    def calculate_incident_direction(self, wavelength: Optional[float] = None) -> npt.NDArray[np.float64]:
+    def calculate_incident_direction(self) -> npt.NDArray[np.float64]:
         """
         Incident beam direction at the sample in the BornAgain frame: (cos a, 0, -sin a).
 
         Q convention (the Mantid Q1D/Qxy and scippneutron/esssans convention): the incident
         direction is the straight beam axis at the sample (no gravity term); gravity is
         applied once, on the outgoing side, by using the launch direction of the scattered
-        neutron (see calculate_q_from_nexus_positions). The wavelength argument is ignored
-        and kept for backwards compatibility.
+        neutron (see calculate_q_from_nexus_positions).
         """
         return np.array([np.cos(self.alpha_inc), 0.0, -np.sin(self.alpha_inc)], dtype=np.float64)
 

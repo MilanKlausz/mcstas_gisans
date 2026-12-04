@@ -117,7 +117,7 @@ def test_fit_prepare_experimental_data_wires_data_path_and_duration_warning(caps
     import sys
     from mcstas_gisans.fit_cli import create_fit_parser
     from mcstas_gisans.run_cli import parse_args as parse_run_args
-    from mcstas_gisans.fit import prepare_experimental_data
+    from mcstas_gisans.fit_data import prepare_experimental_data
 
     nxs_path = os.path.join("data", "paper", "d22_measurement", "073162.nxs")  # duration=60s
     argv = [

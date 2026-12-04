@@ -1,6 +1,6 @@
 """
 End-to-end regression test for mg_fit's masking + fitness pipeline
-(masking.get_mask/apply_mask -> fit.calculate_fitness) on real D22 data.
+(masking.get_mask/apply_mask -> fit_loss.calculate_fitness) on real D22 data.
 
 test_specular_box_mask_excludes_the_specular_peak checks the mask itself (the brightest
 measured pixel -- the specular reflection -- must be excluded, and most pixels must stay).
@@ -74,14 +74,16 @@ def test_single_eval_fit_with_specular_mask(tmp_path):
 def test_specular_box_mask_excludes_the_specular_peak(monkeypatch):
     import numpy as np
     import sys
-    import mcstas_gisans.fit as fit
+    from mcstas_gisans import fit_loss
+    from mcstas_gisans import fit_data
+    from mcstas_gisans import fit_cli
     from mcstas_gisans.run_cli import parse_args
     argv = ["mg_fit", "--nxs", "data/paper/d22_measurement/073174.nxs", "-i", "d22", "--wavelength_selected", "6.0",
             "--alpha", "0.24", "--sample_orientation", "2", "--instrument_detector_centre_offset", "0.290838", "-0.016061",
             "--mask_exclude_q_box", "-0.035", "0.035", "0.072", "0.102", "--mask_view"]
     monkeypatch.setattr(sys, "argv", argv)
-    args = parse_args(fit.create_fit_parser())
-    hist_nxs, _, y_edges, z_edges, mask, hist_raw, _ = fit.prepare_experimental_data(args)
+    args = parse_args(fit_cli.create_fit_parser())
+    hist_nxs, _, y_edges, z_edges, mask, hist_raw, _ = fit_data.prepare_experimental_data(args)
     peak = np.unravel_index(np.argmax(hist_raw), hist_raw.shape)
     assert np.isnan(hist_nxs[peak]), "the specular peak must be masked"
     # the peak is where it should be: Qz = 2 k sin(alpha) = 0.0877 1/nm at 6 A, 0.24 deg
