@@ -194,6 +194,7 @@ SANS2D_LOGS = ('Rear_Det_Z', 'Rear_Det_X', 'Front_Det_Z', 'Front_Det_X', 'Front_
 def read_sans2d(filepath, positions=None):
     """
     Read a raw ISIS SANS2D NeXus file with scippnexus (review A-07): a scipp DataGroup with
+
     - ``data``: the detection events of the rear detector in the in-memory form of the TOF events of mg_run
       (event_nexus.tof_events): binned by detector_number (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw),
       events with weight 1, ``tof`` [s] (event_time_offset: time since the proton pulse) and ``event_time_zero``
@@ -202,6 +203,7 @@ def read_sans2d(filepath, positions=None):
     - ``proton_charge`` [uAh] (total), ``proton_charge_per_pulse`` (framelog, per pulse time), ``good_frames``,
       ``duration`` [s] (where present in the file);
     - ``logs``: the first values of the selog entries SANS2D_LOGS (detector positions [mm], sample angle Ry [deg]).
+
     The geometry (pixel positions) is not in the raw file; the 3 mm stagger of the left/right tubes is ignored (as in
     the simulation, whose detector is a regular grid).
     """
