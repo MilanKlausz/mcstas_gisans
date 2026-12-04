@@ -53,17 +53,51 @@ def q_bin_edges(bins):
 
 
 def read_detector_centre_json(path: str):
-    """The detector centre offset [x, y] [m] of a JSON file written by mg_beam_centre_correction --json."""
+    """The content of a JSON file written by mg_beam_centre_correction --json (checked: detector_centre_offset [x, y]
+    [m] and the geometry it was found with)."""
     import json
     with open(path) as f:
         content = json.load(f)
     offset = content.get('detector_centre_offset')
     if not (isinstance(offset, list) and len(offset) == 2):
         raise ValueError(f"{path} has no 'detector_centre_offset': [x, y] (written by mg_beam_centre_correction --json).")
-    return [float(offset[0]), float(offset[1])]
+    if not isinstance(content.get('geometry'), dict):
+        raise ValueError(f"{path} has no 'geometry' (written by mg_beam_centre_correction --json).")
+    content['detector_centre_offset'] = [float(offset[0]), float(offset[1])]
+    return content
+
+
+def detector_centre_json_warnings(content: dict, params: dict, sample_orientation=None) -> list:
+    """
+    The differences between the geometry a detector centre offset was found with (content of the JSON file of
+    mg_beam_centre_correction) and the instrument of a run (resolved parameters): the instrument, the beam angle (with
+    the sample orientation, which sets the plane it acts in), the sample-detector distance and the detector size and
+    pixels. The offset places the measured direct beam with these; with others it is not the right offset.
+    """
+    geometry = content['geometry']
+    run = {'instrument': params.get('name'), 'beam_angle_deg': float(params.get('beam_angle', 0.0) or 0.0),
+           'sample_detector_distance_m': params.get('sample_detector_distance'),
+           'detector_size_m': list(params.get('detector', {}).get('size', [])),
+           'detector_pixels': list(params.get('detector', {}).get('pixels', []))}
+    out = []
+    for key, value in run.items():
+        recorded = geometry.get(key)
+        if isinstance(value, str) or recorded is None or np.shape(recorded) != np.shape(value):
+            same = recorded == value
+        else:
+            same = bool(np.allclose(recorded, value, rtol=1e-9, atol=1e-12))
+        if not same:
+            out.append(f"{key}: {recorded} in the file, {value} in this run")
+    if (sample_orientation is not None and geometry.get('beam_angle_deg') and
+            geometry.get('sample_orientation') != sample_orientation):
+        out.append(f"sample_orientation: {geometry.get('sample_orientation')} in the file, {sample_orientation} in this run "
+                   f"(it sets the plane of the beam angle {geometry.get('beam_angle_deg')} deg)")
+    return out
 
 
 import argparse as _argparse
+
+import numpy as np
 
 
 class DetectorCentreOffsetAction(_argparse.Action):
@@ -73,9 +107,14 @@ class DetectorCentreOffsetAction(_argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if len(values) == 1 and str(values[0]).endswith('.json'):
             try:
-                offset = read_detector_centre_json(values[0])
+                content = read_detector_centre_json(values[0])
             except (OSError, ValueError) as error:
                 parser.error(f"{option_string}: {error}")
+            offset = content['detector_centre_offset']
+            # checked against the instrument of the run when its parameters are resolved (instrument_defaults)
+            files = dict(getattr(namespace, '_detector_centre_json', None) or {})
+            files[self.dest] = (values[0], content)
+            setattr(namespace, '_detector_centre_json', files)
         elif len(values) == 2:
             try:
                 offset = [float(v) for v in values]

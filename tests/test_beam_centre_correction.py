@@ -239,7 +239,8 @@ def test_json_output_is_accepted_as_the_detector_centre_offset(tmp_path, capsys)
         beam_centre_correction.main()
         content = json.load(open(path))
         assert content['unit'] == 'm' and content['direct_beam_file'].endswith('073162.nxs')
-        assert content['sample_orientation'] == 2 and content['wavelength_angstrom'] == 6.0
+        assert content['geometry']['sample_orientation'] == 2 and content['wavelength_angstrom'] == 6.0
+        assert content['geometry']['instrument'] == 'd22' and content['geometry']['beam_angle_deg'] == 0.0
         offset = content['detector_centre_offset']
         assert f"[{offset[0]:.6f}, {offset[1]:.6f}]" in capsys.readouterr().out
         base = ['mg_run', 'x.mcpl', '-i', 'd22', '--wavelength_selected', '6']
@@ -248,6 +249,14 @@ def test_json_output_is_accepted_as_the_detector_centre_offset(tmp_path, capsys)
         sys.argv = base + ['--instrument_detector_centre_offset', repr(offset[0]), repr(offset[1])]
         from_numbers = parse_args(create_argparser()).instrument_detector_centre_offset
         assert from_file == from_numbers == offset
+        out = capsys.readouterr().out
+        assert 'another geometry' not in out                   # the same geometry: no warning
+        sys.argv = base + ['--sample_orientation', '2', '--instrument_beam_angle', '-0.3',
+                           '--instrument_sample_detector_distance', '8.0', '--instrument_detector_centre_offset', path]
+        parse_args(create_argparser())
+        out = capsys.readouterr().out
+        assert 'another geometry' in out and 'beam_angle_deg: 0.0 in the file, -0.3 in this run' in out
+        assert 'sample_detector_distance_m' in out
         sys.argv = base + ['--instrument_detector_centre_offset', '0.1']
         with pytest.raises(SystemExit):
             parse_args(create_argparser())

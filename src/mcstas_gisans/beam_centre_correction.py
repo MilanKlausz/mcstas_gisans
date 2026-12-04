@@ -593,10 +593,18 @@ def main():
             beam_window=args.beam_window
         )
         print(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
-        result = {'detector_centre_offset': [float(offset[0]), float(offset[1])], 'unit': 'm',
-                  'direct_beam_file': os.path.abspath(args.filepath), 'instrument': args.instrument,
-                  'wavelength_angstrom': args.wavelength, 'sample_orientation': args.sample_orientation,
-                  'beam_angle_deg': args.beam_angle, 'beam_window_m': args.beam_window,
+        from .instrument_defaults import resolve_instrument_parameters
+        geometry_params = resolve_instrument_parameters(args.instrument)
+        if args.beam_angle is not None:
+            geometry_params['beam_angle'] = args.beam_angle
+        geometry = {'instrument': args.instrument, 'beam_angle_deg': float(geometry_params.get('beam_angle', 0.0) or 0.0),
+                    'sample_orientation': args.sample_orientation,
+                    'sample_detector_distance_m': geometry_params['sample_detector_distance'],
+                    'detector_size_m': list(geometry_params['detector']['size']),
+                    'detector_pixels': list(geometry_params['detector']['pixels'])}
+        result = {'detector_centre_offset': [float(offset[0]), float(offset[1])], 'unit': 'm', 'geometry': geometry,
+                  'direct_beam_file': os.path.abspath(args.filepath), 'wavelength_angstrom': args.wavelength,
+                  'beam_window_m': args.beam_window,
                   'command': ' '.join(sys.argv), 'timestamp': datetime.datetime.now().isoformat()}
         if args.mcpl:
             compare_with_simulated_direct_beam(args.filepath, args.mcpl, offset, beam_angle=args.beam_angle, wavelength=args.wavelength,
