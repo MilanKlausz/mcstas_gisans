@@ -703,6 +703,15 @@ def main() -> None:
         _plot_joint(args)
         return
 
+    if getattr(args, 'compare_fits', None):
+        from .fit_compare import compare_fits_figure
+        explicit_band = any(option in sys.argv for option in ('-q', '--q_min', '--q_max'))
+        compare_fits_figure(args.compare_fits, q_band=(args.q_min, args.q_max) if explicit_band else None,
+                            y_plot_range=args.y_plot_range, z_plot_range=args.z_plot_range,
+                            intensity_min=float(args.intensity_min) if args.intensity_min is not None else 1.0)
+        show_or_save('.pdf' if args.pdf else '.png' if args.png else 'show', args.savename)
+        return
+
     datasets = get_datasets(args)
     if getattr(args, 'save_reduced', None):
         save_reduced(args.save_reduced, datasets, args)

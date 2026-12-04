@@ -55,3 +55,27 @@ def test_de_fit_runs_and_its_continuation_equals_an_uninterrupted_fit(tmp_path):
     assert continued[:5] == first
     _fit(tmp_path / 'direct', 10)
     assert _evaluations(tmp_path / 'direct') == continued
+
+
+@pytest.mark.slow
+def test_finished_fit_saves_its_best_point_for_compare_fits(tmp_path):
+    """H-05: the best point is simulated once more at the end (seeded: the same loss as its evaluation) and saved as
+    best_fit.h5; mg_plot --compare_fits rebuilds the fit's data from it and reproduces the recorded loss."""
+    import matplotlib
+    matplotlib.use('Agg')
+    out = _fit(tmp_path / 'fit', 5)
+    assert "Best point saved" in out and "WARNING: the saved best point" not in out
+    assert os.path.exists(tmp_path / 'fit' / 'best_fit.h5')
+    state = json.load(open(tmp_path / 'fit' / 'fit_state.json'))
+    assert state['result']['best_fit_files'] == ['best_fit.h5']
+    sys.path.insert(0, os.path.join(ROOT, 'src'))
+    cwd = os.getcwd()
+    try:
+        os.chdir(ROOT)
+        from mcstas_gisans.fit_compare import compare_fits_figure, load_fit
+        fit = load_fit(str(tmp_path / 'fit'))
+        assert fit['samples'][0]['loss'] == pytest.approx(state['result']['best_loss'], rel=1e-9)
+        compare_fits_figure([str(tmp_path / 'fit'), str(tmp_path / 'fit')]).savefig(tmp_path / 'compare.png')
+    finally:
+        os.chdir(cwd)
+    assert os.path.getsize(tmp_path / 'compare.png') > 0

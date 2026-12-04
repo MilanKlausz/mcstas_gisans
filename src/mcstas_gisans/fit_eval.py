@@ -58,7 +58,8 @@ def run_simulation_evaluation(
     label_prefix: str = "sim",
     save_simulation_output: bool = False,
     mcpl_metadata: Optional[Dict[str, Any]] = None,
-    result: Optional[Dict[str, Any]] = None
+    result: Optional[Dict[str, Any]] = None,
+    save_name: Optional[str] = None
 ) -> Tuple[Dict[str, float], Dict[str, Any], Dict[str, Any]]:
     """
     Run a single simulation point evaluation and return fitness metrics.
@@ -85,6 +86,8 @@ def run_simulation_evaluation(
         Mask array.
     label_prefix : str, optional
         Prefix for saved outputs.
+    save_name : str, optional
+        File name (without extension, in args.output_dir) of the saved simulation instead of <label_prefix>_<point>.
     save_simulation_output : bool, optional
         Whether to save scipp results.
     mcpl_metadata : dict, optional
@@ -113,7 +116,7 @@ def run_simulation_evaluation(
               f"({100 * result['directions_skipped'] / result['directions']:.1f}%; --keep_masked_directions simulates them)")
 
     if tof_slices:
-        return evaluate_wavelength_slices(grid_point, args, result, label_prefix, save_simulation_output)
+        return evaluate_wavelength_slices(grid_point, args, result, label_prefix, save_simulation_output, save_name)
 
     instrument = params['instrument']
 
@@ -128,7 +131,7 @@ def run_simulation_evaluation(
 
     param_str = '_'.join(f"{k}_{v}" for k, v in grid_point.items())
     if save_simulation_output:
-        savename = os.path.join(args.output_dir, f"{label_prefix}_{param_str}")
+        savename = os.path.join(args.output_dir, save_name or f"{label_prefix}_{param_str}")
         from .input_output import save_simulation_results_as_scipp
         temp_read_chunk_size = getattr(args, 'temp_read_chunk_size', 1000000) #this will be used for TOF instruments
         save_simulation_results_as_scipp(savename, params, result, args, mcpl_metadata, temp_read_chunk_size)
@@ -216,7 +219,8 @@ def evaluate_wavelength_slices(
     args: Any,
     result: Dict[str, Any],
     label_prefix: str = "sim",
-    save_simulation_output: bool = False
+    save_simulation_output: bool = False,
+    save_name: Optional[str] = None
 ) -> Tuple[Dict[str, float], Dict[str, Any], Dict[str, Any]]:
     """
     The comparison of a simulation of a TOF instrument with the measurement in the wavelength slices args.tof_slices
@@ -315,7 +319,7 @@ def evaluate_wavelength_slices(
 
         suffix = '' if index == 0 else f"_slice{index + 1}"
         if save_simulation_output:
-            npz_path = os.path.join(args.output_dir, f"{label_prefix}_{param_str}{suffix}.npz")
+            npz_path = os.path.join(args.output_dir, f"{save_name or f'{label_prefix}_{param_str}'}{suffix}.npz")
             np.savez(npz_path, hist=rate, error=rate_error, yEdges=wavelength_slice.y_edges, zEdges=z_edges,
                      wavelength_slice=[wavelength_slice.lambda_min, wavelength_slice.lambda_max],
                      background_unit=unit)

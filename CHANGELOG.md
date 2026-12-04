@@ -13,6 +13,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_fit` saves the simulation of the best point at the end of a finished fit (`best_fit.h5`, joint fits also
+  `best_fit_s2.h5`, TOF fits `best_fit*.npz`; one extra seeded simulation whose loss is checked against the recorded
+  one; `--no_save_best` skips it), and `mg_plot --compare_fits DIR ...` draws the comparison of the best points of
+  several fits (split views of the full detector per fit, the Qy profile of the fit's band with the fitted bins
+  shaded), with the fit's own measured data, mask, exposure and background. Simulation files record the working
+  directory in their provenance (relative paths).
 - `mg_fit` and `mg_plot`: `--proton_charge UAH|nxs` (spallation sources, instead of `--experiment_time`) and
   `--reactor_power MW|nxs` (reactor sources, with `--experiment_time`) scale the simulated rates by the equivalent time
   at the source strength of the McStas model (`source_reference` of the instrument entry, `sans2d`: 1 uA, or

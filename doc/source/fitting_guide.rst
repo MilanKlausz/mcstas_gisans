@@ -592,6 +592,21 @@ In ``--output_dir`` (default ``scan_results``):
   is the fit's own record (appended and synced after every evaluation);
   ``fit_summary.csv`` is its readable table, replaced as a whole after every
   evaluation, so that a fit killed at any moment leaves both complete.
+- Fits, at the end of a finished fit: ``best_fit.h5`` (joint fits also
+  ``best_fit_s2.h5``; TOF fits ``best_fit.npz`` and ``best_fit_slice<n>.npz``),
+  the simulation of the best point. It is simulated once more (one extra
+  evaluation; seeded, so its loss is checked against the recorded one and a
+  mismatch is reported); ``--no_save_best`` skips it. ``mg_plot --compare_fits
+  DIR1 DIR2 ...`` makes the comparison figure of the best points of several fits
+  from it: per fit a split view of the full detector (measured | simulated
+  expected counts with the fitted background, common colour scale), below them
+  the Qy profile of the fit's band with the measured counts, one line of expected
+  counts per fit and the fitted Qy bins shaded (joint fits: one such block per
+  sample). The measured data, mask, exposure and background are those of the
+  fit (rebuilt with ``mg_fit``'s code from the options recorded in
+  ``best_fit.h5``), and the recorded loss is reproduced as a check. For final
+  figures on a larger grid, simulate the best point with ``mg_run`` and compare
+  with ``mg_plot`` as usual.
 - With ``--png``: a comparison plot of the measurement and the simulation for
   every evaluation (``fit_eval_<n>_<parameters>.png`` in fits,
   ``sim_<parameters>.png`` in scans). ``--gif`` turns the fit plots into an

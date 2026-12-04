@@ -8,6 +8,13 @@ from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_
 
 def create_argparser():
     parser = argparse.ArgumentParser(description = 'Plot simulated detector images (.h5 files) and TOF events (.nxs files) from mg_run and measured NeXus data in Q.')
+    parser.add_argument('--compare_fits', nargs='+', metavar='FIT_DIR', default=None,
+                        help="Comparison figure of the best points of mg_fit fits (their --output_dir, e.g. a new result and "
+                             "the previous best): per fit a split view of the full detector (measured | simulated expected "
+                             "counts with the fitted background), below them the Qy profile of the fit's band with the "
+                             "measured counts, one line per fit and the fitted Qy bins shaded. Needs the best_fit.h5 that "
+                             "mg_fit saves at the end of a fit (monochromatic fits). --q_min/--q_max given explicitly "
+                             "override the band; --y_plot_range, --z_plot_range, --intensity_min, --savename, --png/--pdf apply.")
     parser.add_argument('-f', '--filename', nargs = '*', help = 'Simulation file[s] of mg_run / mg_fit: .h5 (monochromatic detector images) or .nxs (TOF events).')
     parser.add_argument('-l', '--label', nargs = '*', help = 'Label for input[s].')
     parser.add_argument('-s', '--savename', default='qPlot', required=False, help = 'Output image filename.')
@@ -95,6 +102,10 @@ def parse_args(parser):
 
     if args.info and not args.filename:
         parser.error('--info prints the metadata of simulation files: give them with --filename.')
+    if args.compare_fits:
+        if args.filename or args.nxs:
+            parser.error('--compare_fits takes its data from the fit directories: do not give --filename or --nxs.')
+        return args
     if args.filename is None and args.nxs is None:
         parser.error('No input file provided! This is only allowed when the --nxs option is used.')
 

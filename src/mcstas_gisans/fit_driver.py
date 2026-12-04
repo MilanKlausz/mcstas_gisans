@@ -470,6 +470,36 @@ def run_automated_fit(
     valid = [r for r in records if not np.isnan(r[objective_key])]
     best_rec = min(valid, key=lambda r: r[objective_key]) if valid else None
 
+    def save_best_fit() -> List[str]:
+        """Simulate the best point once more (seeded: the same simulation as its evaluation) and save it as best_fit
+        (and best_fit_s2 for sample 2 of a joint fit), the input of mg_plot --compare_fits; check its loss."""
+        values = [int(np.round(best_rec[n])) if is_integer(n) else float(best_rec[n]) for n in param_names]
+        png_backup, args.png = args.png, False
+        print(f"\nSimulating the best point (evaluation #{best_rec['eval_index']}) once more to save it (--no_save_best skips this)")
+        try:
+            metrics1, _, _ = run_simulation_evaluation(
+                {name: values[idx] for name, idx in s1_map.items()}, args, particles, particle_type, hist_nxs,
+                hist_nxs_error, y_edges_nxs, z_edges_nxs, mask, label_prefix='best_fit', save_simulation_output=True,
+                mcpl_metadata=mcpl_metadata, save_name='best_fit')
+            loss = metrics1[objective_key]
+            if is_joint_fit:
+                png2_backup, args2.png = args2.png, False
+                metrics2, _, _ = run_simulation_evaluation(
+                    {name: values[idx] for name, idx in s2_map.items()}, args2, particles2, particle_type2, hist_nxs2,
+                    hist_nxs_error2, y_edges_nxs2, z_edges_nxs2, mask2, label_prefix='best_fit_s2',
+                    save_simulation_output=True, mcpl_metadata=mcpl_metadata2, save_name='best_fit_s2')
+                args2.png = png2_backup
+                loss = loss + metrics2[objective_key]
+        finally:
+            args.png = png_backup
+        recorded = float(best_rec[objective_key])
+        if np.isclose(loss, recorded, rtol=1e-9, atol=0):
+            print(f"Best point saved; its {objective_key} {loss:.6g} is that of evaluation #{best_rec['eval_index']}")
+        else:
+            print(f"WARNING: the saved best point gives {objective_key} {loss:.6g}, but evaluation #{best_rec['eval_index']} "
+                  f"recorded {recorded:.6g} (an evaluation retraced from another machine or code version?)")
+        return sorted(f for f in os.listdir(args.output_dir) if f.startswith('best_fit') and f.endswith(('.h5', '.npz')))
+
     main_res = phases[0][1]
     fit_results_lines = [
         f"Optimizer Success: {main_res.success}",
@@ -517,6 +547,11 @@ def run_automated_fit(
     if best_rec is not None:
         result.update(best_loss=float(best_rec[objective_key]), best_eval_index=int(best_rec['eval_index']),
                       best_parameters={k: best_rec[k] for k in param_names})
+        if not getattr(args, 'no_save_best', False):
+            try:
+                result['best_fit_files'] = save_best_fit()
+            except Exception as error:  # never lose a finished fit over the extra file
+                print(f"WARNING: the best point could not be simulated and saved: {error!r}")
     run.finish('finished', result['message'], result)
 
     if args.gif:

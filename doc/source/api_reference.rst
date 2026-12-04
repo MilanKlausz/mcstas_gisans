@@ -20,6 +20,7 @@ Core Modules
    mcstas_gisans.fit_loss
    mcstas_gisans.fit_plots
    mcstas_gisans.fit_summary
+   mcstas_gisans.fit_compare
    mcstas_gisans.fit_optimize
    mcstas_gisans.fit_restart
    mcstas_gisans.fit_continue

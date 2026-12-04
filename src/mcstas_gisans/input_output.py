@@ -232,6 +232,8 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
 
     provenance_metadata = {
         'cli_command': sc.scalar(" ".join(sys.argv)),
+        # relative paths of the command and of cli_args_json are relative to this directory
+        'working_directory': sc.scalar(os.getcwd()),
         # derived arrays (e.g. the raw-pixel mask of mg_fit) are recorded by their type and shape
         'cli_args_json': sc.scalar(json.dumps(vars(args), default=lambda o: f"<{type(o).__name__} {getattr(o, 'shape', '')}>")),
         'random_seed': sc.scalar(str(getattr(args, 'seed', None))),

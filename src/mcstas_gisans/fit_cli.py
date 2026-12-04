@@ -129,6 +129,11 @@ def create_fit_parser():
                            help='Loss tolerance of the --polish (absolute change of the loss per pixel; default: 0.002).')
     fit_group.add_argument('--gif', action='store_true',
                            help='Generate animated GIF showing the evolution of the fitting process.')
+    fit_group.add_argument('--no_save_best', action='store_true',
+                           help='Do not simulate and save the best point at the end of a finished fit. By default it is '
+                                'simulated once more (the same seeded simulation, so its loss is checked against the '
+                                'recorded one) and saved in --output_dir as best_fit.h5 (joint fits: also best_fit_s2.h5; TOF '
+                                'fits: best_fit.npz, best_fit_slice<n>.npz), the input of mg_plot --compare_fits.')
 
     joint_fit_group = parser.add_argument_group('Joint / Dual-sample fitting options (Secondary Sample)')
     joint_fit_group.add_argument('--nxs2', type=str, default=None,
