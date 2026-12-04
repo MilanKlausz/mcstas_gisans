@@ -16,4 +16,6 @@
       get_plot_ranges
       main
       print_file_info
+      reduced_datagroup
+      save_reduced
    

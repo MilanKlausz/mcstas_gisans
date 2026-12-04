@@ -228,6 +228,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `mg_fit --wavelength_slice` (raw ISIS SANS2D files) reads the measured detection events, binned into the TOF bins
+  of the file (`nexus_reader.read_sans2d_tof_counts`, the reader of `mg_plot`), instead of the histograms of the data
+  acquisition. These leave the last TOF bin (up to the end of the 100 ms frame) empty and bin the event times before
+  their random shift within the 5 us event-time bins; in the fitted wavelength bands of run 60998 2-5 Q cells per
+  slice change by one count. Files without event data are refused.
 - `--cluster_nodes`: the coordinator refuses worker nodes that run another code version (package version and
   `git describe` of the checkout), and a worker runs only the chunk task of the package, whatever function name it
   receives.

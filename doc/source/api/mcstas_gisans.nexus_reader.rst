@@ -4,6 +4,12 @@
 .. automodule:: mcstas_gisans.nexus_reader
 
    
+   .. rubric:: Module Attributes
+
+   .. autosummary::
+   
+      SANS2D_LOGS
+   
    .. rubric:: Functions
 
    .. autosummary::
@@ -13,6 +19,7 @@
       read_nexus_data
       read_nexus_duration
       read_nexus_raw
+      read_sans2d
       read_sans2d_events
       read_sans2d_raw
       sans2d_rear_pixel_row

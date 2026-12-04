@@ -1000,7 +1000,8 @@ def _print_qz_band(args: Any, hist_nxs: np.ndarray, z_edges_nxs: np.ndarray, wha
 
 def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
-    TOF instruments (--wavelength_slice): load the measured TOF histograms of the --nxs file(s) (summed), build the
+    TOF instruments (--wavelength_slice): load the measured TOF events of the --nxs file(s) (summed; binned into the
+    TOF bins of the file, nexus_reader.read_sans2d_tof_counts: the reader of mg_plot), build the
     wavelength slices (tof_slices.build_wavelength_slices) and their measured Q histograms with the masks, and store
     them in args.tof_slices (and the TOF bin edges [s] of the simulated histograms in args.tof_bin_edges).
 
@@ -1019,7 +1020,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
     """
     from .instrument import Instrument
     from .instrument_defaults import get_instrument_parameters
-    from .nexus_reader import get_nxs_format, read_sans2d_raw
+    from .nexus_reader import get_nxs_format, read_sans2d_tof_counts
     from .tof_slices import (build_wavelength_slices, intensity_factors_of_tof_bins, read_intensity_factor_spectrum,
                              tof_bin_wavelengths)
 
@@ -1033,9 +1034,9 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
     for path in nxs_paths:
         nxs_format = get_nxs_format(path, getattr(args, 'nxs_format', 'auto'))
         if nxs_format != 'isis_sans2d':
-            raise ValueError(f"{path}: --wavelength_slice compares measured TOF histograms (--nxs_format isis_sans2d), "
+            raise ValueError(f"{path}: --wavelength_slice compares measured TOF events (--nxs_format isis_sans2d), "
                              f"but the file is read as '{nxs_format}'.")
-        data = read_sans2d_raw(path)
+        data = read_sans2d_tof_counts(path)
         if data['counts'].shape[:2] != detector_shape:
             raise ValueError(f"The detector of {path} has {data['counts'].shape[:2]} pixels, but the instrument detector "
                              f"has {detector_shape} (see --instrument_detector_pixels).")

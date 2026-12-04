@@ -31,10 +31,30 @@ def rear_detector_ids():
     return np.array([1000000 + g * 100000 + tt * 1000 + ppp for g in range(1, 6) for tt in range(24) for ppp in range(512)])
 
 
-def write_sans2d_raw(path, detector_ids, counts, tof_edges_us, duration=100.0, rear_det_z_mm=11999.0, title="test"):
-    """A minimal raw ISIS SANS2D NeXus file: counts (spectra, TOF bins) of the detector IDs after 8 monitors."""
+def write_sans2d_raw(path, detector_ids, counts, tof_edges_us, duration=100.0, rear_det_z_mm=11999.0, title="test",
+                     events=True):
+    """A minimal raw ISIS SANS2D NeXus file: counts (spectra, TOF bins) of the detector IDs after 8 monitors, as the
+    histograms of the data acquisition and (events=True) as the same number of events at the TOF bin centres in
+    NXevent_data (one pulse), which mg_fit reads (read_sans2d_tof_counts)."""
+    counts = np.asarray(counts)
     with h5py.File(path, 'w') as f:
         raw = f.create_group('raw_data_1')
+        raw.attrs['NX_class'] = 'NXentry'
+        if events:
+            spectra = np.arange(9, 9 + len(detector_ids), dtype=np.int32)
+            raw['detector_1/spectrum_index'] = spectra
+            centres = 0.5 * (np.asarray(tof_edges_us[:-1], dtype=np.float64) + np.asarray(tof_edges_us[1:], dtype=np.float64))
+            spectrum_of_cell = np.repeat(spectra, counts.shape[1])
+            tof_of_cell = np.tile(centres, counts.shape[0])
+            n = counts.ravel().astype(np.int64)
+            group = raw.create_group('detector_1_events')
+            group.attrs['NX_class'] = 'NXevent_data'
+            group['event_id'] = np.repeat(spectrum_of_cell, n).astype(np.uint32)
+            group['event_time_offset'] = np.repeat(tof_of_cell, n).astype(np.float32)
+            group['event_time_offset'].attrs['units'] = 'microsecond'
+            group['event_time_zero'] = np.array([0.0])
+            group['event_time_zero'].attrs.update(units='second', offset='2019-10-10T13:01:44')
+            group['event_index'] = np.array([0], dtype=np.uint64)
         raw['beamline'] = np.array([b'SANS2D'])
         raw['title'] = np.array([title.encode()])
         raw['duration'] = np.array([duration], dtype=np.float32)
@@ -404,3 +424,28 @@ def test_mg_fit_q_bins_options_are_checked():
     assert q_bin_edges(args.qz_bins) is None
     with pytest.raises(SystemExit):
         check_q_bins_options(parser, parser.parse_args(['x.mcpl', '-i', 'sans2d', '--nxs', 'x.nxs', '--qz_bins', '0.3', '0.1', '10']))
+
+
+def test_mg_fit_reads_the_events_not_the_acquisition_histograms(tmp_path):
+    """read_sans2d_tof_counts (mg_fit's reader, review A-03) bins the EVENTS into the file's TOF bins: events that the
+    histograms of the acquisition miss (e.g. in the last TOF bin up to the frame end) are counted, and the histograms
+    themselves are not used. Bins are half-open."""
+    from mcstas_gisans.nexus_reader import read_sans2d_tof_counts
+    ids = [1100000, 1101005]
+    tof_edges_us = [1000.0, 2000.0, 4000.0]
+    path = str(tmp_path / "SANS2D_events.nxs")
+    write_sans2d_raw(path, ids, [[1, 0], [0, 2]], tof_edges_us)
+    with h5py.File(path, 'r+') as f:   # the acquisition histograms say something else; one more event in the last bin
+        f['raw_data_1/detector_1/counts'][...] = 0
+        events = f['raw_data_1/detector_1_events']
+        for name, value in (('event_id', 9), ('event_time_offset', 3999.5)):
+            data = np.append(events[name][()], np.asarray(value, dtype=events[name].dtype))
+            del events[name]
+            events[name] = data
+        events['event_time_offset'].attrs['units'] = 'microsecond'
+    data = read_sans2d_tof_counts(path)
+    assert data['counts'][0, 0].tolist() == [1, 1]     # detector ID 1100000: pixel 0, tube row 0
+    assert data['counts'][5, 1].tolist() == [0, 2]     # 1101005: pixel 5, row 1
+    assert data['counts'].sum() == 4
+    np.testing.assert_allclose(data['tof_edges'], np.array(tof_edges_us) * 1e-6)
+    assert data['rear_detector_distance'] == pytest.approx(11.999)

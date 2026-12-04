@@ -277,6 +277,39 @@ def read_sans2d_events(filepath, positions=None):
     return read_sans2d(filepath, positions)['data']
 
 
+def read_sans2d_tof_counts(filepath):
+    """
+    The rear-detector counts per (pixel, TOF bin) of a raw ISIS SANS2D NeXus file, from the detection EVENTS (the
+    reader of mg_plot, read_sans2d) binned into the TOF bins of the file's histograms (detector_1/time_of_flight); the
+    input of the TOF comparison of mg_fit (review A-03). The same dict as read_sans2d_raw, which reads the histograms
+    of the data acquisition instead: those leave the last TOF bin (up to the end of the frame) empty, and they bin the
+    event times before the random shift within the 5 us event-time bins (event_time_offset_shift = 'random'), so
+    events near a bin edge can be in the neighbouring bin. Bins are half-open [t_i, t_i+1), as in scipp.
+    """
+    import scipp as sc
+    dg = read_sans2d(filepath)
+    with h5py.File(filepath, 'r') as file:
+        raw = file['raw_data_1']
+        tof_edges = np.asarray(raw['detector_1/time_of_flight'][()], dtype=np.float64) * 1e-6  # us -> s
+        title = str(_first_value(raw['title'])) if 'title' in raw else ''
+        optional = lambda path: float(_first_value(raw[path])) if path in raw else None
+        duration = optional('duration')
+        proton_charge = optional('proton_charge')
+        rear_detector_z = optional('selog/Rear_Det_Z/value_log/value')
+    events = dg['data']
+    hist = events.hist(tof=sc.array(dims=['tof'], values=tof_edges, unit='s'))
+    n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
+    counts = np.rint(hist.values).astype(np.int64).reshape(n_x, n_y, len(tof_edges) - 1)
+    return {
+        'counts': counts,
+        'tof_edges': tof_edges,
+        'duration': duration,
+        'proton_charge': proton_charge,
+        'rear_detector_distance': rear_detector_z * 1e-3 if rear_detector_z is not None else None,  # mm -> m
+        'title': title,
+    }
+
+
 def read_sans2d_raw(filepath):
     """
     Read the rear-detector TOF histograms of a raw ISIS SANS2D NeXus file.
