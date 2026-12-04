@@ -22,6 +22,7 @@
       read_sans2d
       read_sans2d_events
       read_sans2d_raw
+      read_sans2d_tof_counts
       sans2d_rear_pixel_row
       warn_if_duration_mismatch
    

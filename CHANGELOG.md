@@ -13,6 +13,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_fit` and `mg_plot`: `--proton_charge UAH|nxs` (spallation sources, instead of `--experiment_time`) and
+  `--reactor_power MW|nxs` (reactor sources, with `--experiment_time`) scale the simulated rates by the equivalent time
+  at the source strength of the McStas model (`source_reference` of the instrument entry, `sans2d`: 1 uA, or
+  `--source_reference`); `nxs` reads the values from the `--nxs` files (ISIS proton charge, ILL reactor power).
+  `--experiment_time` alone works as before (module `exposure`).
 - `mg_plot --save_reduced FILE.h5`: writes the plotted Q maps (every dataset with its Qy/Qz bin edges, values and
   variances) and their provenance (command line, input files with SHA-256, wavelength slice, experiment time) as
   scipp HDF5, to make figures from or to give to others.

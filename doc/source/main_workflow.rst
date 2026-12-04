@@ -104,6 +104,25 @@ Because the simulations output rates (neutrons per second), the ``mg_plot`` scri
 - To realistically simulate detector counting noise, random integer sampling from a **Poisson distribution** is applied to each pixel bin, matching the statistical variance of the real measurement. In ``mg_plot`` this always happens whenever ``--experiment_time`` is given (there is no option to disable it there); ``mg_fit`` never applies it: fits compare the measured counts with the deterministic expected counts, and the counting statistics are part of the loss function (see the fitting section below).
 - A flat background (``--background``) can also be added for visualization parity.
 
+The time can be a real measurement or a planned one ("what would 3 hours give?"). For sources whose strength varies,
+the exposure can be given by what drives the source instead (``mg_plot`` and ``mg_fit``):
+
+- ``--proton_charge Q`` (spallation sources, instead of ``--experiment_time``): the proton charge [µAh] of the
+  measurement, or ``nxs`` for the summed proton charge of the ``--nxs`` files (ISIS raw files). The proton charge counts
+  the protons that hit the target, so it follows changes of the beam current and beam trips, which the measurement time
+  does not (the SANS2D runs 60993/60998/61010 had mean currents of 37.8, 29.7 and 15.1 µA). A planned measurement can
+  be given as a charge too.
+- ``--reactor_power P`` (reactor sources, with ``--experiment_time``): the reactor power [MW] during the measurement,
+  or ``nxs`` for the mean power of the ``--nxs`` files (ILL files).
+
+Both need the source strength the McStas model is normalised to: the ``source_reference`` of the instrument entry
+(``sans2d``: 1 µA, the normalisation of the ISIS moderator component ``Commodus_I3``) or ``--source_reference``. The
+simulated rates are then multiplied by the equivalent time at that strength (charge × 3600 / current, or time × power /
+reference power), which is printed, and ``--intensity_factor`` only corrects the model (ideally about 1): for SANS2D,
+``--proton_charge nxs`` with ``--intensity_factor 1`` is the same scaling as ``--experiment_time 17257
+--intensity_factor 29.665`` (the mean current of run 60998). Instruments without a known reference (e.g. ``d22``, whose
+model's reactor power is not known) work with ``--experiment_time`` only, as before.
+
 Visualizations
 ~~~~~~~~~~~~~~
 The script can generate:

@@ -22,6 +22,7 @@ from .run import process_batch_parallelly, process_particles_parallelly, simulat
 from .hardware import default_process_count
 from .nexus_reader import read_nexus_data, warn_if_duration_mismatch
 from .experiment_time import upscale_simple
+from .exposure import check_exposure_options, equivalent_experiment_time, has_exposure
 from .masking import get_mask, apply_mask, save_view_masks_plot, exit_angle_band_pixels
 
 def format_time(seconds: Optional[float]) -> str:
@@ -629,6 +630,13 @@ def make_secondary_args(args: Any) -> Any:
         args2.alpha = args.alpha2
     if getattr(args, 'experiment_time2', None) is not None:
         args2.experiment_time = args.experiment_time2
+    if hasattr(args, '_experiment_time_given'):
+        # --proton_charge / --reactor_power: sample 2 with its own files (nxs) and its own measurement time
+        base = args.experiment_time2 if getattr(args, 'experiment_time2', None) is not None else args._experiment_time_given
+        from .instrument_defaults import get_instrument_parameters
+        args2.experiment_time = equivalent_experiment_time(args, get_instrument_parameters(args), nxs_paths=args2.nxs,
+                                                           experiment_time=base)
+        args2._experiment_time_given = base
     if getattr(args, 'background2', None) is not None:
         args2.background = args.background2
     return args2
@@ -758,6 +766,22 @@ def save_joint_comparison_plot(
     plt.close(fig)
     print(f"Created joint comparison plot: {savename}")
 
+def resolve_exposure(args: Any) -> None:
+    """--proton_charge / --reactor_power (exposure.py): replace args.experiment_time by the equivalent time at the source
+    strength of the McStas model, which the rest of mg_fit multiplies the simulated rates with; the given time stays in
+    args._experiment_time_given (the measurement time compared with the files' durations)."""
+    if getattr(args, 'proton_charge', None) is None and getattr(args, 'reactor_power', None) is None:
+        return
+    from .instrument_defaults import get_instrument_parameters
+    args._experiment_time_given = args.experiment_time
+    args.experiment_time = equivalent_experiment_time(args, get_instrument_parameters(args))
+
+
+def measurement_time(args: Any) -> Optional[float]:
+    """The measurement time given by the user (for the comparison with the durations in the files)."""
+    return getattr(args, '_experiment_time_given', args.experiment_time)
+
+
 def validate_fit_args(args: Any, parser: argparse.ArgumentParser) -> None:
     """
     Validate command-line arguments specific to fitting.
@@ -779,8 +803,12 @@ def validate_fit_args(args: Any, parser: argparse.ArgumentParser) -> None:
             parser.error("--scan cannot be combined with --fit/--fit2/--fit_common.")
         if args.scan and (args.nxs2 or args.sample_arguments2):
             parser.error("Joint (two-sample) options are only supported for fits, not for --scan.")
-        if not args.experiment_time:
-            parser.error("--experiment_time is required: the simulated rates must be scaled to expected counts to be compared with the measured counts.")
+        if not has_exposure(args):
+            parser.error("--experiment_time (or --proton_charge) is required: the simulated rates must be scaled to expected counts to be compared with the measured counts.")
+        check_exposure_options(args, parser)
+        if getattr(args, 'proton_charge', None) is not None and getattr(args, 'experiment_time2', None) is not None:
+            parser.error("--experiment_time2 cannot be combined with --proton_charge (use --proton_charge nxs: each sample "
+                         "takes the proton charge of its own files).")
         if getattr(args, 'fit_objective', '2d') == '1d' and not has_qz_band(args):
             parser.error("--fit_objective 1d compares the Qy profiles of the Qz band [--q_min, --q_max]: "
                          f"give the band with --q_min < --q_max [1/nm] (got --q_min {args.q_min}, --q_max {args.q_max}) "
@@ -891,7 +919,7 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     hist_nxs_error_raw = np.sqrt(hist_nxs_raw)
     print(f"Summed NeXus dataset of shape {hist_nxs_raw.shape}, total counts={np.sum(hist_nxs_raw):.0f}")
 
-    warn_if_duration_mismatch(nxs_paths, args.experiment_time, label=f"{len(nxs_paths)} --nxs file(s)")
+    warn_if_duration_mismatch(nxs_paths, measurement_time(args), label=f"{len(nxs_paths)} --nxs file(s)")
 
     mask = get_mask(
         y_edges_nxs, z_edges_nxs,
@@ -1054,7 +1082,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
         if distance is not None and abs(distance - instrument.sample_detector_distance) > 0.002:
             print(f"WARNING: the sample-detector distance of {path} ({distance:.4f} m) differs from that of the "
                   f"instrument ({instrument.sample_detector_distance:.4f} m, --instrument_sample_detector_distance).")
-    warn_if_duration_mismatch(nxs_paths, args.experiment_time, label=f"{len(nxs_paths)} --nxs file(s)")
+    warn_if_duration_mismatch(nxs_paths, measurement_time(args), label=f"{len(nxs_paths)} --nxs file(s)")
 
     source_sample_distance = instrument.nominal_source_sample_distance
     mask_band = getattr(args, 'mask_exit_angle_band', None)
@@ -2223,6 +2251,7 @@ def main() -> None:
     os.makedirs(args.output_dir, exist_ok=True)
 
     validate_fit_args(args, parser)
+    resolve_exposure(args)
 
     # a fit: decide what to do with --output_dir (new fit, continue an unfinished one, or stop) before loading anything
     is_fit = bool(args.fit or args.fit2 or args.fit_common) and not args.mask_view

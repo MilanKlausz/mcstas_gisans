@@ -2,6 +2,7 @@
 import argparse
 from .instrument_defaults import instrument_defaults
 from .nexus_reader import NXS_FORMATS
+from .exposure import add_exposure_options, check_exposure_options
 from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_bins_options, check_q_bins_options, DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
 
 
@@ -12,7 +13,8 @@ def create_argparser():
     parser.add_argument('-s', '--savename', default='qPlot', required=False, help = 'Output image filename.')
     parser.add_argument('--pdf', action='store_true', help = 'Export figure as pdf.')
     parser.add_argument('--png', action='store_true', help = 'Export figure as png.')
-    parser.add_argument('-t', '--experiment_time', default=None, type=float, help = 'Experiment time in seconds to scale the results up to. (e.g. 10800). Poisson noise is applied to the upscaled simulation. If a --nxs file reports its own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
+    parser.add_argument('-t', '--experiment_time', default=None, type=float, help = 'Experiment time in seconds to scale the results up to (e.g. 10800; a planned or a real measurement; with --reactor_power the time is scaled by the power). Poisson noise is applied to the upscaled simulation. If a --nxs file reports its own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
+    add_exposure_options(parser)
     parser.add_argument('--background', default=0, type=float, help = 'Add Poisson background to each bin.')
     parser.add_argument('-v', '--verbose', action='store_true', help = 'Verbose output.')
     parser.add_argument('--save_reduced', type=str, default=None, metavar='FILE.h5', help = 'Also write the plotted Q maps (every dataset with its Qy/Qz bin edges [1/nm], values and variances, and the provenance: command line, input files with checksums, wavelength slice, experiment time) to a scipp HDF5 file, to make figures from or to give to others (load with scipp.io.load_hdf5).')
@@ -101,6 +103,10 @@ def parse_args(parser):
 
     if (args.experiment_time is not None) and args.experiment_time <= 0:
         parser.error('The --experiment_time must be positive.')
+    check_exposure_options(args, parser)
+    if getattr(args, 'nxs2', None) is not None and args.proton_charge is not None and args.experiment_time2 is not None:
+        parser.error("--experiment_time2 cannot be combined with --proton_charge (use --proton_charge nxs: each sample "
+                     "takes the proton charge of its own files).")
 
 
 

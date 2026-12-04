@@ -3,6 +3,7 @@ import argparse
 from .run_cli import create_argparser as create_run_parser
 from .nexus_reader import NXS_FORMATS
 from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_bins_options
+from .exposure import add_exposure_options
 
 def _angle_range_factor(value):
     """--simulate_mask_angle_range_factor: 'auto' or a positive number."""
@@ -31,7 +32,8 @@ def create_fit_parser():
     scan_group.add_argument('--nxs', type=str, nargs='+', required=True, help='Path(s) to experimental NeXus file(s) to match. If multiple files are given (e.g. segmented measurements), their counts are summed; --experiment_time should then be the cumulative experiment time across all given files.')
     add_nxs_data_path_option(scan_group)
     scan_group.add_argument('--nxs_format', type=str, default='auto', choices=list(NXS_FORMATS), help="Format of the --nxs file(s). image: a 2D detector image [x, y] (e.g. D22, see --nxs_data_path). isis_sans2d: a raw ISIS SANS2D NeXus file with the detection events of the rear tube detector (for --wavelength_slice; the events are binned into the TOF bins of the file). auto (default): raw SANS2D files are recognised by raw_data_1/beamline, every other file is read as an image.")
-    scan_group.add_argument('--experiment_time', type=float, default=None, help='Measurement time in seconds: the simulated rates are scaled to expected counts over this time before comparison with the measured counts (required for scans and fits). If --nxs specifies multiple files, this should be their cumulative experiment time. If the NeXus file(s) report their own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
+    scan_group.add_argument('--experiment_time', type=float, default=None, help='Measurement time in seconds: the simulated rates are scaled to expected counts over this time before comparison with the measured counts (required for scans and fits, unless --proton_charge is given; with --reactor_power the time is scaled by the power). If --nxs specifies multiple files, this should be their cumulative experiment time. If the NeXus file(s) report their own measurement duration, it is compared against this value and a warning (not an error) is printed on a mismatch.')
+    add_exposure_options(parser, scan_group)
     scan_group.add_argument('--background', type=float, default=None, help='Fixed flat background [expected counts per detector pixel over --experiment_time] added to the simulated counts (default: 0). Cannot be combined with --fit_background.')
     scan_group.add_argument('--fit_background', action='store_true', help='Fit the flat background instead of setting it with --background (the two cannot be combined): for each simulated pattern, the background [counts per pixel] that minimises --loss_function over the unmasked pixels (with --fit_objective 1d: over the Qy profile of the Qz band, whose bins get the number of summed pixels times the background) is found (a fast 1D minimisation between 0 and the mean measured counts, no extra simulation) and printed with the evaluation. The value is conditional on the simulated pattern (a too intense pattern gets a too low background), so it is meaningful near the best fit. Use it with the poisson_deviance loss: minimising reduced_chi2 overestimates it by ~0.5 counts.')
     scan_group.add_argument('--output_dir', type=str, default='scan_results', help='Directory to save scan results.')
@@ -144,7 +146,7 @@ def create_fit_parser():
     joint_fit_group.add_argument('--alpha2', type=float, default=None,
                                  help='Optional incident angle alpha for sample 2 [deg]. Defaults to main --alpha if omitted.')
     joint_fit_group.add_argument('--experiment_time2', type=float, default=None,
-                                 help='Optional virtual experiment time for sample 2 [s]. Defaults to main --experiment_time if omitted.')
+                                 help='Optional virtual experiment time for sample 2 [s]. Defaults to main --experiment_time if omitted. With --proton_charge nxs or --reactor_power nxs, sample 2 takes the values of its own --nxs2 files.')
     joint_fit_group.add_argument('--background2', type=float, default=None,
                                  help='Optional flat background level for sample 2. Defaults to main --background if omitted.')
 

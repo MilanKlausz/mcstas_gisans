@@ -12,6 +12,7 @@ from typing import List, Tuple, Optional, Any, Dict
 
 from .plotting_utils import plot_q_1d, log_plot_2d, extract_range_to_1d, show_or_save, link_axes
 from .experiment_time import upscale_simple
+from .exposure import equivalent_experiment_time, has_exposure
 from .input_output import load_scipp_file
 
 def get_plot_ranges(datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], 
@@ -280,6 +281,7 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
         return datasets, reference
     labels = args.label if args.label else args.filename  # default to filename if no label is provided
     for filename, label in zip(args.filename, labels):
+        params = None
         if filename.endswith('.h5') or filename.endswith('.nxs'):
             if filename.endswith('.nxs'):
                 from .event_nexus import is_tof_events_file, load_tof_events
@@ -321,8 +323,10 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
         else:
             sys.exit("Unsupported file extension. Only .h5, .nxs (TOF events) and .npz files are supported.")
 
-        if args.experiment_time:
-            hist, hist_error = upscale_simple(hist, hist_error, args.experiment_time, args.background)
+        if has_exposure(args):
+            # --experiment_time, or its equivalent at the source strength of the model (--proton_charge, --reactor_power)
+            experiment_time = equivalent_experiment_time(args, params if params is not None else {'name': getattr(args, 'instrument', None)})
+            hist, hist_error = upscale_simple(hist, hist_error, experiment_time, args.background)
 
         hist_sum = np.sum(hist)
         if args.verbose:
@@ -397,6 +401,9 @@ def reduced_datagroup(datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, n
         'input_files_json': sc.scalar(json.dumps({os.path.abspath(f): file_sha256(f) for f in inputs})),
         'wavelength_slice_json': sc.scalar(json.dumps(getattr(args, 'wavelength_slice', None))),
         'experiment_time': sc.scalar(str(getattr(args, 'experiment_time', None))),
+        'proton_charge': sc.scalar(str(getattr(args, 'proton_charge', None))),
+        'reactor_power': sc.scalar(str(getattr(args, 'reactor_power', None))),
+        'source_reference': sc.scalar(str(getattr(args, 'source_reference', None))),
         'background': sc.scalar(str(getattr(args, 'background', None))),
         'mcstas_gisans_version': sc.scalar(package_version),
         'note': sc.scalar("Q maps as plotted by mg_plot: measured data in counts; simulations as rates, or scaled to "
@@ -448,7 +455,7 @@ def _plot_joint(args: Any) -> None:
     if args.intensity_min is not None:
         intensity_min = float(args.intensity_min)
     else:
-        intensity_min = 1 if args.experiment_time else 1e-9
+        intensity_min = 1 if has_exposure(args) else 1e-9
     y_plot_range, z_plot_range, _, _ = get_plot_ranges(
         [s[k] + ('',) for s in samples for k in ('measured', 'simulated')], args.y_plot_range, args.z_plot_range)
     joint_comparison_figure(samples, args.q_min, args.q_max, y_plot_range, z_plot_range,
@@ -637,7 +644,7 @@ def default_intensity_min(args: Any, has_simulation: bool) -> float:
     measured maps (lowest non-zero value 1 count, e.g. a TOF wavelength slice) do not start nine decades below;
     1e-9 otherwise (simulated intensities per second).
     """
-    if args.experiment_time:
+    if has_exposure(args):
         return 1
     if args.nxs and (not has_simulation or args.normalise_to_nxs):
         return 0.5

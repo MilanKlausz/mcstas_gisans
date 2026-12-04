@@ -8,6 +8,10 @@ Instrument parameters used for data reduction
 #   'wfm_t0_monitor_name'
 #   'wfm_virtual_source_distance'
 
+# 'source_reference' (optional): the source strength the McStas model's intensities are normalised to,
+# {'proton_current': uA} (spallation sources) or {'reactor_power': MW} (reactor sources); used by --proton_charge and
+# --reactor_power of mg_fit and mg_plot (exposure.py). Without it only --experiment_time is available.
+
 # 'detector' property is not required, but if added, it is expected to have
 # all properties listed in the default_detector object below
 
@@ -51,6 +55,8 @@ instrument_defaults = {
         'sample_detector_distance' : 11.999, #[m] Rear_Det_Z of runs 60993-61018 (the rear detector moves: check the run)
         'tof_instrument' : True, # no mcpl_monitor_name: no MCPL TOF filtering (use --no_mcpl_filtering)
         't0_monitor_name' : 'Source_TOF_Lambda',
+        # the McStas source (Commodus_I3) gives intensities for 1 uA of proton current: --proton_charge (exposure.py)
+        'source_reference': {'proton_current': 1.0}, #[uA]
         'detector': { #rear detector: 120 horizontal tubes (8.1 mm pitch) x 512 pixels (1041.4 mm active length), Mantid
             # IDF SANS2D_Definition_Tubes.xml; the 3 mm stagger of the left/right tubes is ignored
             'size': [1.0414, 0.972], #[m]

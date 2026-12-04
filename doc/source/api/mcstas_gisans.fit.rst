@@ -24,6 +24,7 @@
       loss_keys
       main
       make_secondary_args
+      measurement_time
       objective_loss_key
       parse_joint_fit_arguments
       particles_can_be_shared
@@ -34,6 +35,7 @@
       qz_band_indices
       qz_band_profile
       raw_pixel_mask
+      resolve_exposure
       run_automated_fit
       run_parameter_scan
       run_simulation_evaluation
