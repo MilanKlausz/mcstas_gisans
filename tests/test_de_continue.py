@@ -132,17 +132,19 @@ def test_continued_fit_starts_from_the_stopped_population(monkeypatch, tmp_path)
     assert min(float(r['poisson_deviance']) for r in rows) <= best_first
 
 
-def test_continuation_reads_a_finished_summary_with_the_printed_table(tmp_path):
-    """A finished fit appends its printed results table and runtimes to fit_summary.csv; only the rows of
-    evaluations count."""
-    path = tmp_path / "fit_summary.csv"
-    lines = ["radius,vf,eval_index,poisson_deviance"] + [f"{50 + i},{0.5},{i},{10 - i}" for i in range(1, 6)] + [
-        "", "--- Optimization Results (Sorted by poisson_deviance) ---", "radius | vf | eval_index", "Total Runtime: 1h 0m 0s (3600.00s)",
-        "  background = 1.0 (sample 1), 2.0 (sample 2) [counts per pixel]"]
-    path.write_text("\n".join(lines) + "\n")
-    c = fit_continue.load_de_continuation(str(path), ["radius", "vf"], "poisson_deviance", 5)
-    assert c['last_eval_index'] == 5 and len(c['records']) == 5
-    assert c['energies'][0] == 5.0 and c['population'][0, 0] == 55.0
+def test_summary_csv_holds_only_the_evaluations_and_the_table_is_a_text_file(tmp_path, capsys):
+    """NEW-09: fit_summary.csv has one row per evaluation (any CSV reader reads it); the readable results table with
+    the fit results is in fit_summary.txt."""
+    import csv
+    from mcstas_gisans.fit_summary import save_and_print_summary
+    records = [{'radius': 50.0 + i, 'eval_index': i, 'poisson_deviance': 10.0 - i} for i in range(1, 4)]
+    save_and_print_summary(records, str(tmp_path), "fit_summary.csv", "Optimization", extra_summary_text="Best Loss: 7")
+    with open(tmp_path / "fit_summary.csv", newline='') as f:
+        rows = list(csv.DictReader(f))
+    assert [int(r['eval_index']) for r in rows] == [3, 2, 1]
+    assert all(set(r) == {'radius', 'eval_index', 'poisson_deviance'} for r in rows)
+    text = (tmp_path / "fit_summary.txt").read_text()
+    assert "--- Optimization Results" in text and "Best Loss: 7" in text
 
 
 def test_de_continue_needs_differential_evolution(monkeypatch, tmp_path):

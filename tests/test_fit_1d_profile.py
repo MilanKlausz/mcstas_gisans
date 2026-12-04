@@ -252,7 +252,7 @@ def _fake_evaluation(grid_point, args, *a, **kw):
 def _read_csv(path):
     """The records of a summary CSV (the printed summary is appended after an empty line)."""
     with open(path) as f:
-        return list(csv.DictReader(f.read().split('\n\n')[0].splitlines()))
+        return list(csv.DictReader(f))
 
 
 @pytest.mark.parametrize("objective, best", [('2d', 45.0), ('1d', 55.0)])

@@ -89,7 +89,6 @@ def load_de_continuation(
             return text
         return int(value) if value.is_integer() and '.' not in text and 'e' not in text.lower() else value
 
-    # the evaluation rows only (a finished fit's summary also holds the printed results table and runtimes)
     records = [{key: number(value) for key, value in row.items() if key is not None} for row in rows]
     records = [r for r in records if isinstance(r.get('eval_index'), int)
                and all(isinstance(r.get(name), (int, float)) for name in param_names)]

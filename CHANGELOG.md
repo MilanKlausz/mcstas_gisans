@@ -13,6 +13,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_beam_centre_correction --json` records the geometry the offset was found with (instrument, beam angle, sample
+  orientation, sample-detector distance, detector size and pixels); `mg_run`, `mg_fit` and `mg_plot` warn when the
+  JSON file is given as the detector centre offset of a run with another geometry.
 - `mg_fit` saves the simulation of the best point at the end of a finished fit (`best_fit.h5`, joint fits also
   `best_fit_s2.h5`, TOF fits `best_fit*.npz`; one extra seeded simulation whose loss is checked against the recorded
   one; `--no_save_best` skips it), and `mg_plot --compare_fits DIR ...` draws the comparison of the best points of
@@ -239,6 +242,8 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `fit_summary.csv` / `scan_summary.csv` hold only the rows of the evaluations; the readable results table (sorted
+  evaluations, fit results, runtimes) is written to `fit_summary.txt` / `scan_summary.txt`.
 - `mg_fit` is split into the modules `fit_loss`, `fit_summary`, `fit_plots`, `fit_data`, `fit_eval` and
   `fit_driver`; `fit.py` keeps only `main` and `validate_fit_args` (pure move: seeded fits of 9 configurations give
   identical outputs).

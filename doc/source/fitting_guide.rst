@@ -588,7 +588,8 @@ In ``--output_dir`` (default ``scan_results``):
   ``fit_evaluations.jsonl`` (every evaluation with the exact parameter vector of
   the optimiser), used to continue the fit (section 5.2). ``fit_evaluations.jsonl``
   is the fit's own record (appended and synced after every evaluation);
-  ``fit_summary.csv`` is its readable table, replaced as a whole after every
+  ``fit_summary.csv`` is its table (one row per evaluation, nothing else, so any
+  CSV reader reads it), replaced as a whole after every
   evaluation, so that a fit killed at any moment leaves both complete.
 - Fits, at the end of a finished fit: ``best_fit.h5`` (joint fits also
   ``best_fit_s2.h5``; TOF fits ``best_fit.npz`` and ``best_fit_slice<n>.npz``),

@@ -1,5 +1,5 @@
 """
-The summaries of mg_fit: the CSV of all evaluations and the printed table of the results. (Split from fit.py, review D-01.)
+The summaries of mg_fit: the CSV of all evaluations and the readable table of the results (.txt). (Split from fit.py, review D-01.)
 """
 import csv
 import numpy as np
@@ -109,7 +109,9 @@ def save_and_print_summary(
     sort_key: str = 'poisson_deviance'
 ) -> None:
     """
-    Save evaluation records to CSV and print a nicely formatted summary to standard output.
+    Save evaluation records to CSV (only the rows of the evaluations, readable by any CSV reader) and the readable
+    results table with the fit results and runtimes to a text file of the same name with .txt (review NEW-09), and
+    print the table.
 
     Parameters
     ----------
@@ -130,7 +132,7 @@ def save_and_print_summary(
     save_summary_csv(records, output_dir, filename)
     summary_path = os.path.join(output_dir, filename)
 
-    print(f"\n{title_header} complete! Summary saved to: {summary_path}")
+    text_path = os.path.splitext(summary_path)[0] + '.txt'
 
     summary_lines = []
     summary_lines.append(f"--- {title_header} Results (Sorted by {sort_key}) ---")
@@ -163,7 +165,6 @@ def save_and_print_summary(
 
     summary_text_block = "\n".join(summary_lines)
     print("\n" + summary_text_block)
-
-    if summary_path and os.path.exists(summary_path):
-        with open(summary_path, mode='a') as f:
-            f.write("\n\n" + summary_text_block + "\n")
+    with open(text_path, 'w') as f:
+        f.write(summary_text_block + "\n")
+    print(f"\n{title_header} complete! Evaluations saved to {summary_path}, the results table to {text_path}")

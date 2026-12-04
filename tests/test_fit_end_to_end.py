@@ -33,9 +33,9 @@ def _fit(output_dir, max_evals):
 
 
 def _evaluations(output_dir):
-    """(eval_index, radius, poisson_deviance) of every evaluation, from the CSV part of fit_summary.csv."""
+    """(eval_index, radius, poisson_deviance) of every evaluation, from fit_summary.csv."""
     with open(os.path.join(output_dir, 'fit_summary.csv')) as f:
-        lines = f.read().split('\n\n')[0].splitlines()  # the readable summary table follows after a blank line
+        lines = f.read().splitlines()
     rows = list(csv.DictReader(lines))
     return sorted((int(r['eval_index']), float(r['radius']), float(r['poisson_deviance'])) for r in rows)
 

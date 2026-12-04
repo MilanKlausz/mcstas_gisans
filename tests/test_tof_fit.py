@@ -303,7 +303,7 @@ def test_single_eval_tof_fit_with_two_slices(tmp_path):
     assert "Fit Eval #1/1: radius=51.0000" in res.stdout
     assert "can be detected in the wavelength slice(s) and are simulated" in res.stdout
     with open(tmp_path / "fit_summary.csv") as f:
-        table = f.read().split("\n\n")[0].splitlines()  # the summary text follows the table after an empty line
+        table = f.read().splitlines()
     rows = list(csv.DictReader(table))
     row = rows[0]
     for key in ("poisson_deviance", "poisson_deviance_1d", "poisson_deviance_slice1", "poisson_deviance_slice2",
@@ -339,7 +339,7 @@ def _tof_fit_row(tmp_path, nxs, extra):
     if res.returncode != 0:
         pytest.fail(f"mg_fit failed:\n{res.stderr}\n{res.stdout}")
     with open(tmp_path / "fit_summary.csv") as f:
-        table = f.read().split("\n\n")[0].splitlines()
+        table = f.read().splitlines()
     return list(csv.DictReader(table))[0], res.stdout
 
 
