@@ -5,13 +5,17 @@ from the Estia instrument simulations.
 Meant to be used from IPython Notebook or QtConsole, but can also be run stand alone.
 '''
 
+import logging
 import os, sys
 from numpy import *
+
+logger = logging.getLogger(__name__)
+
 
 try:
     import h5py
 except ImportError:
-    print("h5py not found, modern NeXuS format will not be readable.")
+    logger.info("h5py not found, modern NeXuS format will not be readable.")
 
 try:
   from IPython import display #@UnusedImport

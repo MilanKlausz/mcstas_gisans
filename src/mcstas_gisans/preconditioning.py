@@ -2,12 +2,16 @@
 Preconditioning the particles before the BornAgain simulation
 """
 
+import logging
 import numpy as np
 from pathlib import Path
 
 from .instrument_defaults import get_instrument_parameters
 
 from .coordinates import CoordinateTransform
+
+logger = logging.getLogger(__name__)
+
 
 # Threshold [deg] above which a mismatch between the beam angle actually used
 # for a simulation and the value independently estimated from the MCPL file's
@@ -41,19 +45,17 @@ def transform_to_bornagain_coordinate_system(particles, alpha_inc_deg, sample_or
         y_nexus = y_nexus + nexus_y_shift
 
     calculated_beam_angle = calculate_beam_angle(vx_nexus, vy_nexus, vz_nexus, p, sample_orientation)
-    print(f"    Calculated beam angle from MCPL particle velocities (for sanity-checking only): {calculated_beam_angle:.6f} deg")
+    logger.info(f"    Calculated beam angle from MCPL particle velocities (for sanity-checking only): {calculated_beam_angle:.6f} deg")
 
     actual_beam_angle = beam_angle if beam_angle is not None else 0.0
-    print(f"    Actual beam angle used for simulation: {actual_beam_angle:.6f} deg")
+    logger.info(f"    Actual beam angle used for simulation: {actual_beam_angle:.6f} deg")
 
     angle_diff = abs(calculated_beam_angle - actual_beam_angle)
     if angle_diff > BEAM_ANGLE_MISMATCH_WARNING_DEG:
-        print(
-            f"    WARNING: the beam angle used for this simulation ({actual_beam_angle:.6f} deg) differs from the "
+        logger.warning(f"    WARNING: the beam angle used for this simulation ({actual_beam_angle:.6f} deg) differs from the "
             f"value calculated from this MCPL file's particle velocities ({calculated_beam_angle:.6f} deg) by "
             f"{angle_diff:.6f} deg. This does not stop execution, but double-check --instrument_beam_angle (and "
-            f"the instrument's configured default) and that this MCPL file matches the intended measurement."
-        )
+            f"the instrument's configured default) and that this MCPL file matches the intended measurement.")
 
     # In case the beam is not horizontal (beam_angle is not 0), the
     # beam_angle must be taken into account when calculating the
@@ -110,13 +112,13 @@ def propagate_to_sample_surface(particles, sample_size_y, sample_size_x, allow_s
     sample_hit_event_number = np.sum(hit_sample_mask)
     if sample_hit_event_number != event_number:
         if np.any(z_original < -1e-12):
-            print(f"    WARNING: {np.sum(z_original < 0)} out of {event_number} incident particles are already below the sample surface (z < 0) in the input file.")
+            logger.warning(f"    WARNING: {np.sum(z_original < 0)} out of {event_number} incident particles are already below the sample surface (z < 0) in the input file.")
         sum_weight_in = sum(p)
         sum_weight_sample_hit = sum(p[hit_sample_mask])
-        print(f"    WARNING: {event_number - sample_hit_event_number} out of {event_number} incident particles missed the sample!({sum_weight_in-sum_weight_sample_hit} out of {sum_weight_in} in terms of sum particle weight)")
+        logger.warning(f"    WARNING: {event_number - sample_hit_event_number} out of {event_number} incident particles missed the sample!({sum_weight_in-sum_weight_sample_hit} out of {sum_weight_in} in terms of sum particle weight)")
 
         if not allow_sample_miss:
-            print("    WARNING: Incident particles missing the sample are not propagated to the detectors! This can be changed with the --allow_sample_miss option.")
+            logger.warning("    WARNING: Incident particles missing the sample are not propagated to the detectors! This can be changed with the --allow_sample_miss option.")
     return events_on_sample_surface
 
 def apply_t0_correction(particles, args):
@@ -143,7 +145,7 @@ def apply_t0_correction(particles, args):
             from .instrument_defaults import get_saga_subpulse_tof_limits
             tof_limits = get_saga_subpulse_tof_limits(args.wavelength)
             t0_monitor = get_instrument_parameters(args)['wfm_t0_monitor_name']
-        print(f"Applying T0 correction based on McStas monitor: {t0_monitor}")
+        logger.info(f"Applying T0 correction based on McStas monitor: {t0_monitor}")
         figure_output = f"{args.savename}_t0_correction.{args.t0_correction_figure}" if args.t0_correction_figure in ['png', 'pdf'] else args.t0_correction_figure
         mcstas_directory = Path(args.filename).resolve().parent
         from .fit_monitor import find_mcstas_monitor_tof_centre
@@ -153,7 +155,7 @@ def apply_t0_correction(particles, args):
             # Terminate the script execution because 'only plotting' has been selected by the user
             import sys
             sys.exit()
-    print(f"T0 correction value: {t0_correction} second")
+    logger.info(f"T0 correction value: {t0_correction} second")
 
     p, x, y, z, vx, vy, vz, w, t, *polarization = particles.T
     t -= t0_correction
@@ -174,7 +176,7 @@ def precondition(particles, args):
 
     particles = propagate_to_sample_surface(particles, args.sample_size_y, args.sample_size_x, args.allow_sample_miss)
     if args.no_t0_correction or not instr_params['tof_instrument']:
-        print("No T0 correction is applied.")
+        logger.info("No T0 correction is applied.")
     else:
         particles = apply_t0_correction(particles, args)
 

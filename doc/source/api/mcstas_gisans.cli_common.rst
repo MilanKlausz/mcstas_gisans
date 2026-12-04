@@ -12,6 +12,7 @@
       add_plot_range_options
       add_q_bins_options
       check_q_bins_options
+      detector_centre_json_warnings
       q_bin_edges
       read_detector_centre_json
    

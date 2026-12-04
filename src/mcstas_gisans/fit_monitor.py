@@ -5,11 +5,15 @@ McStas TOFLambda_monitor fitting tool. Gets fitted Gaussian function parameters
 for the simulations, but can also be used to visualize the fittings.
 """
 
+import logging
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 import numpy as np
 
 from .mcstas_reader import McSim
+
+logger = logging.getLogger(__name__)
+
 
 def Gaussian(x, a, x0, sigma):
     return a * np.exp(-(x - x0)**2 / (2 * sigma**2))
@@ -56,8 +60,8 @@ def get_mcstas_monitor_data(dirname, monitor, wavelength_rebin, selected_wavelen
 
     if wavelength_rebin and wavelength_rebin != 1:
         #Rebin along the wavelength axis to get better statistics
-        print('Rebinning monitor:')
-        print('  original shape: ', data.shape)
+        logger.info('Rebinning monitor:')
+        logger.info('%s %s', '  original shape: ', data.shape)
         if(lambda_bin_number % wavelength_rebin != 0):
             import sys
             sys.exit(f'Cannot rebin easily from {lambda_bin_number} by a factor of {wavelength_rebin}')
@@ -65,7 +69,7 @@ def get_mcstas_monitor_data(dirname, monitor, wavelength_rebin, selected_wavelen
             reshaped_arr = data.reshape(int(lambda_bin_number/wavelength_rebin), wavelength_rebin, int(tof_bin_number))
             data = reshaped_arr.sum(axis=1)
             lambda_bin_number, tof_bin_number = data.shape
-            print('  new shape: ', data.shape)
+            logger.info('%s %s', '  new shape: ', data.shape)
 
     wavelength_bin_edges = np.linspace(lambda_min, lambda_max, num=lambda_bin_number+1, endpoint=True)
     # TOF bin centres
@@ -149,7 +153,7 @@ def find_mcstas_monitor_tof_centre(dirname, monitor, wavelength, method='com', t
             plt.show()
         else:
             plt.savefig(figure_output)
-            print(f"  Created {figure_output}")
+            logger.info(f"  Created {figure_output}")
 
     return tof_centre_value
 
@@ -211,12 +215,14 @@ def fit_gaussian_to_mcstas_monitor(dirname, monitor, wavelength, tof_limits=None
             plt.show()
         else:
             plt.savefig(figure_output)
-            print(f"  Created {figure_output}")
+            logger.info(f"  Created {figure_output}")
 
     return {'mean': mean, 'fwhm': fwhm}
 
 def main():
     from .fit_monitor_cli import create_argparser, parse_args
+    from .logs import setup_logging
+    setup_logging()
     parser = create_argparser()
     args = parse_args(parser)
 
@@ -235,11 +241,11 @@ def main():
 
     fit = fit_gaussian_to_mcstas_monitor(args.dirname, args.monitor, args.wavelength, tof_limits=tof_limits, wavelength_rebin=args.wavelength_rebin, figure_output=figure_output, tof_range_factor=args.tof_range_factor)
 
-    print(f"Mean={fit['mean']:.3f}")
-    print(f"FWHM={fit['fwhm']:.3f}")
+    logger.info(f"Mean={fit['mean']:.3f}")
+    logger.info(f"FWHM={fit['fwhm']:.3f}")
     tof_min = (fit['mean'] - fit['fwhm'] * 0.5) * 1e-3
     tof_max = (fit['mean'] + fit['fwhm'] * 0.5) * 1e-3
-    print('mg_run TOF filtering argument: ', f"--input_tof_limits={tof_min:.3f} {tof_max:.3f}")
+    logger.info('%s %s', 'mg_run TOF filtering argument: ', f"--input_tof_limits={tof_min:.3f} {tof_max:.3f}")
 
 
 if __name__=='__main__':

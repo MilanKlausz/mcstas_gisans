@@ -4,8 +4,11 @@ Read measured detector data from NeXus files: the 2D detector image of D22 (ILL)
 time-of-flight histograms of the rear detector of raw ISIS SANS2D files.
 """
 
+import logging
 import h5py
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 # Hard-coded HDF5 paths tried (in order) for the detector data when no
@@ -58,7 +61,7 @@ def read_nexus_raw(filepath, data_path=None):
         return data
     if data.ndim == 3:
         if data.shape[2] != 1:
-            print(f"WARNING: the detector data in {filepath} has {data.shape[2]} frames/time channels; they are summed.")
+            logger.warning(f"WARNING: the detector data in {filepath} has {data.shape[2]} frames/time channels; they are summed.")
         return data.sum(axis=2)
     raise ValueError(f"Unsupported detector data shape {data.shape} in {filepath}: a 2D pixel image [x, y] "
                      f"(optionally with a third frame/time-channel axis) is expected.")
@@ -146,12 +149,10 @@ def warn_if_duration_mismatch(nxs_paths, experiment_time, relative_tolerance=0.0
         return
     relative_diff = abs(total_duration - experiment_time) / total_duration
     if relative_diff > relative_tolerance:
-        print(
-            f"WARNING: {label} report a total measurement duration of {total_duration:.1f}s "
+        logger.warning(f"WARNING: {label} report a total measurement duration of {total_duration:.1f}s "
             f"(from the NeXus file's duration/time field), but --experiment_time was set to "
             f"{experiment_time:.1f}s ({relative_diff*100:.1f}% difference). This does not stop "
-            f"execution, but double-check --experiment_time matches the actual measurement."
-        )
+            f"execution, but double-check --experiment_time matches the actual measurement.")
 
 
 def _first_value(dataset):

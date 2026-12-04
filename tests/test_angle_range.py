@@ -24,12 +24,14 @@ def test_angle_range_cli_four_values():
     assert params['angle_range'] == [-2.5, 3.5, -1.0, 4.0]
 
 def test_verbose_prints_angle_range(capsys):
+    from mcstas_gisans.logs import setup_logging
+    setup_logging(verbose=True)   # what -v does in the command line tools: the debug messages
     parser = create_argparser()
     args = parser.parse_args(['dummy.mcpl.gz', '-i', 'd22', '--wavelength_selected', '6.0', '-v'])
     d22 = Instrument(instrument_defaults['d22'], alpha_inc_deg=0.24, wavelength_selected=6.0, sample_orientation=2)
     params = pack_parameters(args, d22)
     captured = capsys.readouterr()
-    assert "Simulated angle range [deg]:" in captured.out
+    assert "DEBUG: Simulated angle range [deg]:" in captured.out
 
 def test_get_masked_angle_range():
     d22 = Instrument(instrument_defaults['d22'], alpha_inc_deg=0.24, wavelength_selected=6.0, sample_orientation=2)

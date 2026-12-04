@@ -22,6 +22,7 @@ A finished fit, or an unfinished one with other settings, is not touched: mg_fit
 starts the fit from scratch (it removes the three files above; the comparison plots are overwritten as they are
 made).
 """
+import logging
 import datetime
 import json
 import os
@@ -32,6 +33,9 @@ import sys
 from typing import Any, Dict, List, Optional
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
 
 STATE_FILE = "fit_state.json"
 CACHE_FILE = "fit_evaluations.jsonl"
@@ -158,7 +162,7 @@ class EvaluationCache:
                     try:
                         entries.append(json.loads(line))
                     except json.JSONDecodeError:  # a line cut by a kill while it was written: the evaluation is redone
-                        print(f"Evaluation cache: line {number} of {path} is incomplete and is ignored (its evaluation is made again)")
+                        logger.info(f"Evaluation cache: line {number} of {path} is incomplete and is ignored (its evaluation is made again)")
                         break
         return cls(path, entries)
 
@@ -174,11 +178,11 @@ class EvaluationCache:
             self.position += 1
             return entry
         self.diverged = True
-        print(f"Evaluation cache: the optimiser requested another point than the cached evaluation #{entry['eval_index']} "
-              f"(phase {entry['phase']}); its path differs from the earlier run from here on. This is expected when a larger "
-              f"budget lets an earlier phase go on (the later phase is then made again); otherwise (e.g. a changed scipy or "
-              f"numpy version) it is a WARNING. The remaining {self.remaining} cached evaluations are discarded and the fit goes "
-              f"on with simulations.")
+        logger.info(f"Evaluation cache: the optimiser requested another point than the cached evaluation #{entry['eval_index']} "
+                    f"(phase {entry['phase']}); its path differs from the earlier run from here on. This is expected when a larger "
+                    f"budget lets an earlier phase go on (the later phase is then made again); otherwise (e.g. a changed scipy or "
+                    f"numpy version) it is a WARNING. The remaining {self.remaining} cached evaluations are discarded and the fit goes "
+                    f"on with simulations.")
         self._truncate()
         return None
 
@@ -237,7 +241,7 @@ class FitRun:
         if result is not None:
             self.state['result'] = result
         self.save()
-        print(f"Fit state: {status}" + (f" ({message})" if message else '') + f" -> {os.path.join(self.output_dir, STATE_FILE)}")
+        logger.info(f"Fit state: {status}" + (f" ({message})" if message else '') + f" -> {os.path.join(self.output_dir, STATE_FILE)}")
 
     def install_signal_handlers(self) -> None:
         """
@@ -254,8 +258,8 @@ class FitRun:
             if self._terminated:
                 return
             self._terminated = True
-            print(f"\nSignal {signal.Signals(signum).name} received: stopping after {self.new_evaluations} new evaluations "
-                  f"of this run (everything evaluated so far is kept; run the same command again to continue).")
+            logger.info(f"\nSignal {signal.Signals(signum).name} received: stopping after {self.new_evaluations} new evaluations "
+                        f"of this run (everything evaluated so far is kept; run the same command again to continue).")
             self.finish('interrupted', f"signal {signal.Signals(signum).name}")
             sys.exit(128 + signum)
         for sig in (signal.SIGTERM, signal.SIGUSR1):
@@ -267,7 +271,7 @@ class FitRun:
     def print_retrace_done(self) -> None:
         if self.continued and self.cached_used and not getattr(self, '_retrace_reported', False):
             self._retrace_reported = True
-            print(f"--- Continuation: {self.cached_used} evaluations retraced from the cache; new evaluations from here on ---")
+            logger.info(f"--- Continuation: {self.cached_used} evaluations retraced from the cache; new evaluations from here on ---")
 
 
 def _remove_fit_files(output_dir: str) -> None:
@@ -275,7 +279,7 @@ def _remove_fit_files(output_dir: str) -> None:
         path = os.path.join(output_dir, name)
         if os.path.exists(path):
             os.remove(path)
-            print(f"  removed {path}")
+            logger.info(f"  removed {path}")
 
 
 def _remove_leftover_temporary_files(output_dir: str) -> None:
@@ -284,7 +288,7 @@ def _remove_leftover_temporary_files(output_dir: str) -> None:
     for name in (STATE_FILE, SUMMARY_FILE, CACHE_FILE):
         for path in glob.glob(os.path.join(output_dir, f"{glob.escape(name)}.*tmp")):
             os.remove(path)
-            print(f"  removed the leftover temporary file {path}")
+            logger.info(f"  removed the leftover temporary file {path}")
 
 
 def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
@@ -299,10 +303,10 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
     _remove_leftover_temporary_files(output_dir)
     state_path = os.path.join(output_dir, STATE_FILE)
     summary_path = os.path.join(output_dir, SUMMARY_FILE)
-    print(f"\n========== Output directory: {output_dir} ==========")
+    logger.info(f"\n========== Output directory: {output_dir} ==========")
     previous = None
     if getattr(args, 'overwrite', False):
-        print("--overwrite: any earlier fit in this directory is replaced")
+        logger.info("--overwrite: any earlier fit in this directory is replaced")
         _remove_fit_files(output_dir)
     elif os.path.exists(state_path):
         with open(state_path) as f:
@@ -310,16 +314,16 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
         segments = previous.get('segments', [])
         last = segments[-1] if segments else {}
         done = sum(s.get('new_evaluations', 0) for s in segments)
-        print(f"Found a fit: status {previous.get('status')!r}, started {previous.get('created')}, {len(segments)} run segment(s), "
-              f"{done} evaluations; last run on {last.get('host')} (slurm job {last.get('slurm_job_id')}), last update {previous.get('last_update')}")
+        logger.info(f"Found a fit: status {previous.get('status')!r}, started {previous.get('created')}, {len(segments)} run segment(s), "
+                    f"{done} evaluations; last run on {last.get('host')} (slurm job {last.get('slurm_job_id')}), last update {previous.get('last_update')}")
         if previous.get('status') == 'finished':
             result = previous.get('result', {})
             exhausted = [p['name'] for p in result.get('phases', []) if p.get('budget_exhausted')]
             larger = [name for name, old in (('max_evals', last.get('max_evals')), ('polish_max_evals', last.get('polish_max_evals')))
                       if old is not None and getattr(args, name, None) is not None and getattr(args, name) > old]
             if exhausted and larger:
-                print(f"The fit FINISHED by running out of evaluations ({', '.join(exhausted)}); with the larger "
-                      f"{' and '.join('--' + n for n in larger)} it is continued from where it stopped")
+                logger.info(f"The fit FINISHED by running out of evaluations ({', '.join(exhausted)}); with the larger "
+                            f"{' and '.join('--' + n for n in larger)} it is continued from where it stopped")
             else:
                 hint = (f" It ran out of evaluations ({', '.join(exhausted)}): give a larger --max_evals/--polish_max_evals than "
                         f"before ({last.get('max_evals')}/{last.get('polish_max_evals')}) to continue it." if exhausted else '')
@@ -329,7 +333,7 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
         old_settings = dict(previous.get('settings', {}))
         new_settings = dict(settings)
         if old_settings.get('seed') != new_settings.get('seed') and not getattr(args, 'seed_given', True):
-            print(f"Seed: no --seed given; the seed of the fit, {old_settings.get('seed')}, is used")
+            logger.info(f"Seed: no --seed given; the seed of the fit, {old_settings.get('seed')}, is used")
             args.seed = old_settings.get('seed')
             new_settings['seed'] = args.seed
             settings['seed'] = args.seed
@@ -339,8 +343,8 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
                              + "\nContinue it with the same settings (only the budgets --max_evals/--polish_max_evals and the parallel and "
                                "plot options may change), start it again with --overwrite, or choose another --output_dir.")
         if previous.get('status') == 'running':
-            print("Note: its status is 'running': the earlier run ended without recording it (killed, node failure). Make sure "
-                  "that no other job is still writing to this directory.")
+            logger.info("Note: its status is 'running': the earlier run ended without recording it (killed, node failure). Make sure "
+                        "that no other job is still writing to this directory.")
     elif os.path.exists(summary_path):
         raise SystemExit(f"\n{output_dir} holds a {SUMMARY_FILE} without {STATE_FILE} (a fit of an older mg_fit, or a scan). It is not "
                          f"continued automatically: use --overwrite to replace it, choose another --output_dir, or start a new "
@@ -350,26 +354,26 @@ def prepare_output_dir(args: Any, settings: Dict[str, Any]) -> FitRun:
         open(cache.path, 'w').close()
         state = {'created': _now(), 'settings': settings, 'segments': [],
                  'environment': _environment()}
-        print("Starting a new fit")
+        logger.info("Starting a new fit")
     else:
         cache = EvaluationCache.load(os.path.join(output_dir, CACHE_FILE))
         state = previous
         env, now = state.get('environment', {}), _environment()
         changed = [key for key in ('scipy', 'numpy', 'machine') if key in env and env[key] != now[key]]
         if changed:
-            print("WARNING: the fit was started with " + ", ".join(f"{key} {env[key]}" for key in changed) + "; now "
-                  + ", ".join(f"{key} {now[key]}" for key in changed) + ": the optimiser may not retrace its path (the "
-                  "evaluations are then simulated again from the point where it differs)")
-        print(f"CONTINUING the unfinished fit: {len(cache.entries)} cached evaluations will be retraced without simulation, "
-              f"then the fit goes on with new evaluations")
+            logger.warning("WARNING: the fit was started with " + ", ".join(f"{key} {env[key]}" for key in changed) + "; now "
+                        + ", ".join(f"{key} {now[key]}" for key in changed) + ": the optimiser may not retrace its path (the "
+                        "evaluations are then simulated again from the point where it differs)")
+        logger.info(f"CONTINUING the unfinished fit: {len(cache.entries)} cached evaluations will be retraced without simulation, "
+                    f"then the fit goes on with new evaluations")
     state['status'] = 'running'
     state['segments'].append({'start': _now(), 'host': socket.gethostname(), 'pid': os.getpid(),
                               'slurm_job_id': os.environ.get('SLURM_JOB_ID'), 'cached_available': len(cache.entries),
                               'max_evals': getattr(args, 'max_evals', None), 'polish_max_evals': getattr(args, 'polish_max_evals', None)})
     run = FitRun(output_dir, state, cache, continued=previous is not None)
     run.save()
-    print(f"Fit files: {os.path.join(output_dir, SUMMARY_FILE)}, {cache.path}, {state_path}")
-    print("=" * 60)
+    logger.info(f"Fit files: {os.path.join(output_dir, SUMMARY_FILE)}, {cache.path}, {state_path}")
+    logger.info("=" * 60)
     return run
 
 

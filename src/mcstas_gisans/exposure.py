@@ -27,10 +27,14 @@ Reading the values from measured files is facility specific (read_proton_charge,
 (raw_data_1/proton_charge [uAh]) and ILL files (entry0/reactor_power, in MW although the file's unit attribute says
 'Kw').
 """
+import logging
 from typing import Any, Dict, Optional, Sequence
 
 import h5py
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
 
 FROM_NXS = 'nxs'
 _CHARGE_UNITS = {'uah': 1.0, 'µah': 1.0, 'uamp.hour': 1.0, 'ua.h': 1.0, 'microamp.hour': 1.0, 'mah': 1e3, 'ah': 1e6}
@@ -155,8 +159,8 @@ def equivalent_experiment_time(args, instrument_params: Dict[str, Any], nxs_path
         reference = source_reference(args, instrument_params, 'proton_current')
         t_eq = total * 3600.0 / reference
         if verbose:
-            print(f"Exposure: proton charge {total:.6g} uAh ({origin}); the model's rates are per second at {reference:g} uA, "
-                  f"so the simulated rates are multiplied by {t_eq:.6g} s (= {total:.6g} uAh x 3600 / {reference:g} uA).")
+            logger.info(f"Exposure: proton charge {total:.6g} uAh ({origin}); the model's rates are per second at {reference:g} uA, "
+                        f"so the simulated rates are multiplied by {t_eq:.6g} s (= {total:.6g} uAh x 3600 / {reference:g} uA).")
         return t_eq
     if power == FROM_NXS:
         values = [read_reactor_power(path) for path in nxs_paths]
@@ -171,6 +175,6 @@ def equivalent_experiment_time(args, instrument_params: Dict[str, Any], nxs_path
     reference = source_reference(args, instrument_params, 'reactor_power')
     t_eq = experiment_time * mean_power / reference
     if verbose:
-        print(f"Exposure: {experiment_time:g} s at a reactor power of {mean_power:.4g} MW ({origin}); the model's source "
-              f"corresponds to {reference:g} MW, so the simulated rates are multiplied by {t_eq:.6g} s.")
+        logger.info(f"Exposure: {experiment_time:g} s at a reactor power of {mean_power:.4g} MW ({origin}); the model's source "
+                    f"corresponds to {reference:g} MW, so the simulated rates are multiplied by {t_eq:.6g} s.")
     return t_eq

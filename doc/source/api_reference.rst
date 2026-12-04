@@ -50,6 +50,7 @@ Utilities
    mcstas_gisans.particle_calculations
    mcstas_gisans.parameters
    mcstas_gisans.experiment_time
+   mcstas_gisans.logs
    mcstas_gisans.exposure
    mcstas_gisans.hardware
    mcstas_gisans.instrument_defaults

@@ -1,6 +1,7 @@
 """
 One evaluation of mg_fit: the simulation of a parameter point (or of several points together) and its comparison with the measured data (detector image or wavelength slices). (Split from fit.py, review D-01.)
 """
+import logging
 import copy
 import numpy as np
 import os
@@ -13,6 +14,8 @@ from .hardware import default_process_count
 from .masking import apply_mask
 from .parameters import pack_parameters
 from .run import process_batch_parallelly, process_particles_parallelly, simulate_in_this_process
+
+logger = logging.getLogger(__name__)
 
 
 def simulation_params(grid_point: Dict[str, Any], args: Any, particle_type: str) -> Dict[str, Any]:
@@ -112,8 +115,8 @@ def run_simulation_evaluation(
 
     if result.get('directions') and params.get('direction_keep_pixels') is not None and not getattr(args, '_skipped_directions_reported', False):
         args._skipped_directions_reported = True
-        print(f"Directions aimed only at masked pixels, not simulated: {result['directions_skipped']} of {result['directions']} "
-              f"({100 * result['directions_skipped'] / result['directions']:.1f}%; --keep_masked_directions simulates them)")
+        logger.info(f"Directions aimed only at masked pixels, not simulated: {result['directions_skipped']} of {result['directions']} "
+                    f"({100 * result['directions_skipped'] / result['directions']:.1f}%; --keep_masked_directions simulates them)")
 
     if tof_slices:
         return evaluate_wavelength_slices(grid_point, args, result, label_prefix, save_simulation_output, save_name)
@@ -302,7 +305,7 @@ def evaluate_wavelength_slices(
             used_1d = np.isfinite(profile_1d[0])
             counts_line += (f"; 1D profile: measured {np.sum(profile_1d[0][used_1d]):.0f}, simulated incl. background "
                             f"{np.sum(profile_1d[1][used_1d]):.1f} in {int(np.sum(used_1d))} Qy bins")
-        print(f"  Wavelength slice {wavelength_slice.label}: {counts_line}")
+        logger.info(f"  Wavelength slice {wavelength_slice.label}: {counts_line}")
         metrics['background'] = background
         slice_metrics.append(metrics)
 
@@ -323,7 +326,7 @@ def evaluate_wavelength_slices(
             np.savez(npz_path, hist=rate, error=rate_error, yEdges=wavelength_slice.y_edges, zEdges=z_edges,
                      wavelength_slice=[wavelength_slice.lambda_min, wavelength_slice.lambda_max],
                      background_unit=unit)
-            print(f"Created {npz_path} (simulated Q histogram of the wavelength slice {wavelength_slice.label} [1/s])")
+            logger.info(f"Created {npz_path} (simulated Q histogram of the wavelength slice {wavelength_slice.label} [1/s])")
         if args.png:
             plot_path = os.path.join(args.output_dir, f"{label_prefix}_{param_str}{suffix}.png")
             y_plot_range = args.y_plot_range if args.y_plot_range else [wavelength_slice.y_edges[0], wavelength_slice.y_edges[-1]]

@@ -4,12 +4,16 @@ This module defines the Sample class, which encapsulates sample related
 parameters and methods (e.g., parsing the --sample_argument input string)
 """
 
+import logging
 import ast
 import os
 import re
 from pathlib import Path
 from importlib import import_module, util
 from typing import Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
+
 
 BUILTIN_SAMPLE_DIR = 'bornagain_samples'
 # Built-in models live in version folders bornagain_samples/ba<N>/ (N: the first BornAgain major version of the API
@@ -147,7 +151,7 @@ class Sample:
             if ignored_params:
                 ignored_str = ", ".join(f"'{p}'" for p in ignored_params)
                 accepted = ", ".join(sig.parameters)
-                print(f"WARNING: The following sample argument(s) are IGNORED because sample model '{self.sim_module_name}' does not accept them in get_sample(): {ignored_str} (accepted: {accepted})")
+                logger.warning(f"WARNING: The following sample argument(s) are IGNORED because sample model '{self.sim_module_name}' does not accept them in get_sample(): {ignored_str} (accepted: {accepted})")
 
             self.kwargs = valid_kwargs
 
@@ -191,7 +195,7 @@ class Sample:
                 key, value = pair.split('=', 1)
                 kwargs[key.strip()] = self.convert_numbers(value.strip())
             else:
-                print(f"WARNING: Invalid sample argument format '{pair}'. Expected 'key=value'.")
+                logger.warning(f"WARNING: Invalid sample argument format '{pair}'. Expected 'key=value'.")
         return kwargs
 
     def convert_numbers(self, value):
@@ -248,9 +252,9 @@ class Sample:
             folder, tested = select_implementation(name, implementations, major, self.allow_untested_bornagain_version)
             if not tested and (name, folder) not in _UNTESTED_WARNED:
                 _UNTESTED_WARNED.add((name, folder))
-                print(f"WARNING: the built-in sample model '{name}' is not tested with BornAgain {major}; using its "
-                      f"implementation in {BUILTIN_SAMPLE_DIR}/{folder}/ (--allow_untested_bornagain_version). Its "
-                      f"results may be wrong.")
+                logger.warning(f"WARNING: the built-in sample model '{name}' is not tested with BornAgain {major}; using its "
+                               f"implementation in {BUILTIN_SAMPLE_DIR}/{folder}/ (--allow_untested_bornagain_version). Its "
+                               f"results may be wrong.")
             self._builtin_module = f".{BUILTIN_SAMPLE_DIR}.{folder}.{name}"
             return self._get_builtin_sample_module
 

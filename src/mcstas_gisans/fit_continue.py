@@ -6,11 +6,14 @@ updating) to recover its population at the point where it stopped; the new fit s
 own output directory). For an unfinished fit in the same output directory, the automatic continuation of
 fit_restart retraces the earlier run exactly instead and needs no option.
 """
+import logging
 import csv
 import os
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 def replay_de_population(
@@ -125,7 +128,7 @@ def known_population_objective(objective: Any, population: np.ndarray, energies:
             x_known, energy = known.pop(0)
             if np.allclose((np.asarray(x, dtype=float) - low) / span, (x_known - low) / span, rtol=0, atol=1e-9):
                 return energy
-            print("WARNING: --de_continue: scipy's initial population differs from the recovered one; simulating it")
+            logger.warning("WARNING: --de_continue: scipy's initial population differs from the recovered one; simulating it")
             known.clear()
         return objective(x)
     return wrapped

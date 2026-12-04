@@ -13,9 +13,13 @@ finite-difference gradients (scipy's own polish uses L-BFGS-B with such gradient
 All functions take the loss as a function of the full parameter vector (in parameter units) and are deterministic
 for a given --seed and given losses, which the continuation of an interrupted fit relies on (fit_restart).
 """
+import logging
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
 
 Bounds = Sequence[Tuple[Optional[float], Optional[float]]]
 
@@ -44,13 +48,13 @@ def run_differential_evolution(objective: Callable, bounds: Bounds, x0: Sequence
     import scipy.optimize
     population = de_population_size(len(bounds), popsize)
     if max_evals < population:
-        print(f"WARNING: --max_evals {max_evals} is smaller than the initial DE population ({population}); "
-              f"the initial population alone will be evaluated.")
+        logger.warning(f"WARNING: --max_evals {max_evals} is smaller than the initial DE population ({population}); "
+                       f"the initial population alone will be evaluated.")
     # a start from a given population (--de_continue) needs no evaluation of it: its losses are known
     maxiter = max(0, max_evals // population - (0 if init is not None else 1))
     generations = maxiter + (0 if init is not None else 1)
-    print(f"Differential Evolution: population {population}, at most {generations} generations ({generations * population} "
-          f"evaluations); stops when the losses of the population agree within {fatol} (standard deviation)")
+    logger.info(f"Differential Evolution: population {population}, at most {generations} generations ({generations * population} "
+                f"evaluations); stops when the losses of the population agree within {fatol} (standard deviation)")
     # A Generator, because scipy seeds the legacy RandomState from an int seed, which must be below 2**32, while
     # the default --seed is a random 63-bit number
     rng = (np.random.default_rng([seed, stream] if init is not None else seed)) if seed is not None else None

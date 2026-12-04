@@ -191,7 +191,19 @@ Specific tasks are handled by dedicated modules under ``src/mcstas_gisans/``:
 
 Run the tests with ``pytest`` from the repository root (``pytest`` is not part of ``conda.yml``: install it with ``pip install pytest``; the regression tests call ``mg_run``/``mg_fit``, which must be on the ``PATH``). Besides unit tests of the individual modules, ``tests/test_physics_invariants.py`` checks physical properties that do not depend on the implementation, for all sample orientations: gravity pulls neutrons down in the laboratory, the unscattered beam is at :math:`Q = 0` and the specular reflection at :math:`Q_z = 2k\sin\alpha`, detector images and simulated hits use the same orientation convention. The regression tests (``test_d22_regression.py``, ``test_fit_masked_single_eval.py``) run seeded simulations of the D22 paper data and check the loss against the measurement. Slow end-to-end tests (minutes; e.g. ``test_fit_end_to_end.py``: a real differential-evolution fit, continued with a larger ``--max_evals``, must equal the uninterrupted fit) are skipped by default; run them with ``pytest -m slow``, everything with ``pytest -m "slow or not slow"``. Run the suite in the environment of every supported BornAgain version you use (e.g. 23 and 24): some failures only show with one version.
 
-7. BornAgain Compatibility
+7. Output and logging
+---------------------
+The tools write their messages through Python's ``logging`` (module ``mcstas_gisans.logs``): one logger per module
+(``logging.getLogger(__name__)``, children of ``mcstas_gisans``), configured by every command line tool to write to the
+standard output. Ordinary messages are printed as they are (e.g. the ``Fit Eval #`` lines of ``mg_fit``, which scripts
+may parse); warnings and errors start with ``WARNING:`` / ``ERROR:``; ``-v``/``--verbose`` adds the debug messages,
+which start with ``DEBUG:``. Lines of worker processes (the simulation processes and ``mg_cluster_worker``) start with
+``[host:pid]`` (``[host]`` for the worker node itself), so that the output of many processes on many nodes can be told
+apart. When the package is used as a library, it logs nothing until the program configures logging
+(``mcstas_gisans.logs.setup_logging()`` gives the format of the tools).
+
+
+8. BornAgain Compatibility
 ---------------------------
 
 ``mcstas_gisans`` is mainly developed and tested with **BornAgain 23.0**, and works with BornAgain 21 to 24; which built-in sample models are available with which version, and the differences of BornAgain 24, are listed in :doc:`installation_and_usage`. The sample models are kept in BornAgain version folders (see :doc:`custom_sample`). ``mcstas_gisans`` uses average materials by default and always sets the option explicitly, so the results do not depend on the BornAgain default (on in BornAgain 24, off in 21 to 23).

@@ -11,6 +11,7 @@ Together with the Q convention of Instrument.calculate_q_from_nexus_positions th
 the measured direct beam exactly at Q = 0.
 """
 
+import logging
 import sys
 import copy
 import os
@@ -22,13 +23,16 @@ from .nexus_reader import read_nexus_raw
 from .instrument import Instrument
 from .instrument_defaults import instrument_defaults, default_detector
 
+logger = logging.getLogger(__name__)
+
+
 BEAM_WINDOW_WIDTHS = 3.0  # automatic direct-beam window: half-sizes of this many RMS widths of the beam, per axis
 SPECULAR_ALONG_FACTOR = 1.5  # automatic specular window: the direct-beam half-size across the normal, this times it along
 INITIAL_WINDOW_PIXELS = 5  # half-size [pixels] of the first window around the starting point
 EDGE_WARNING_FRACTION = 0.01  # warn if this fraction of a window's counts lies in detector pixels at the window's cut edge
 
 
-def find_required_centre_offset(filepath, beam_angle=None, wavelength=6.0, sample_orientation=1, instrument_name='d22', verbose=False, nxs_data_path=None, beam_window=None):
+def find_required_centre_offset(filepath, beam_angle=None, wavelength=6.0, sample_orientation=1, instrument_name='d22', nxs_data_path=None, beam_window=None):
     """
     Detector centre offset [x, y] (m, NeXus frame) that reproduces a measured direct beam.
 
@@ -47,8 +51,6 @@ def find_required_centre_offset(filepath, beam_angle=None, wavelength=6.0, sampl
         Sample orientation (0, 1, 2). Only defines the plane in which the beam angle acts.
     instrument_name : str, optional
         The name of the instrument key in instrument_defaults (default: 'd22').
-    verbose : bool, optional
-        Print the intermediate quantities.
     nxs_data_path : str, optional
         Explicit HDF5 path to the detector data inside the NeXus file.
     beam_window : sequence of 2 floats, optional
@@ -81,16 +83,15 @@ def find_required_centre_offset(filepath, beam_angle=None, wavelength=6.0, sampl
     spot = beam_spot(raw, det, beam_window, label=f"direct beam of {filepath}")
     centroid = spot['centre']
     how = "as given" if beam_window is not None else f"{BEAM_WINDOW_WIDTHS:g} RMS widths of the beam"
-    print(f"Direct-beam window: +-{spot['half'][0] * 1e3:.1f} mm (x) x +-{spot['half'][1] * 1e3:.1f} mm (y), {how}. "
-          f"To set it: --beam_window {spot['half'][0]:.4f} {spot['half'][1]:.4f}")
+    logger.info(f"Direct-beam window: +-{spot['half'][0] * 1e3:.1f} mm (x) x +-{spot['half'][1] * 1e3:.1f} mm (y), {how}. "
+                f"To set it: --beam_window {spot['half'][0]:.4f} {spot['half'][1]:.4f}")
 
     landing = instrument.direct_beam_landing_point_nexus(wavelength)
     offset = landing[:2] - centroid
 
-    if verbose:
-        print(f"Direct-beam centroid relative to the detector centre [m]: [{centroid[0]:.6f}, {centroid[1]:.6f}]")
-        print(f"Predicted landing point of the unscattered beam [m]:      [{landing[0]:.6f}, {landing[1]:.6f}]"
-              f" (beam angle {instrument.beam_angle} deg, wavelength {wavelength} Å)")
+    logger.debug(f"Direct-beam centroid relative to the detector centre [m]: [{centroid[0]:.6f}, {centroid[1]:.6f}]")
+    logger.debug(f"Predicted landing point of the unscattered beam [m]:      [{landing[0]:.6f}, {landing[1]:.6f}]"
+                 f" (beam angle {instrument.beam_angle} deg, wavelength {wavelength} Å)")
     return offset
 
 
@@ -147,8 +148,8 @@ def _warn_if_cut(image, inside, label):
     edge[0, :] = edge[-1, :] = edge[:, 0] = edge[:, -1] = True
     total = image[inside].sum()
     if total > 0 and image[inside & edge].sum() > EDGE_WARNING_FRACTION * total:
-        print(f"WARNING: the {label} reaches the edge of the detector ({100 * image[inside & edge].sum() / total:.1f}% of its "
-              f"counts are in the outermost pixels): the spot may be cut off and its centre biased.")
+        logger.warning(f"WARNING: the {label} reaches the edge of the detector ({100 * image[inside & edge].sum() / total:.1f}% of its "
+                       f"counts are in the outermost pixels): the spot may be cut off and its centre biased.")
 
 
 def beam_spot(image, detector, window=None, label="direct beam"):
@@ -246,24 +247,24 @@ def compare_with_simulated_direct_beam(filepath, mcpl_path, offset, beam_angle=N
 
     results = dict(info, residual=residual, residual_pixels=residual / pixel, width_measured=w_meas, width_simulated=w_sim,
                    simulation_matched_offset=np.asarray(offset) + residual)
-    print("\n--- Direct-beam simulation cross-check ---")
-    print(f"Centroid residual simulated - measured [mm]: x={residual[0]*1e3:+.3f}, y={residual[1]*1e3:+.3f} "
-          f"({residual[0]/pixel[0]:+.2f} px, {residual[1]/pixel[1]:+.2f} px)")
-    print(f"RMS spot width measured / simulated [mm]: x={w_meas[0]*1e3:.2f} / {w_sim[0]*1e3:.2f}, y={w_meas[1]*1e3:.2f} / {w_sim[1]*1e3:.2f}")
-    print(f"Beam angle: used {instrument.beam_angle:.4f} deg, MCPL estimate {info['mcpl_beam_angle']:.4f} deg")
-    print(f"Wavelength: given {wavelength:.4f} Å, MCPL mean {info['mcpl_mean_wavelength']:.4f} Å")
+    logger.info("\n--- Direct-beam simulation cross-check ---")
+    logger.info(f"Centroid residual simulated - measured [mm]: x={residual[0]*1e3:+.3f}, y={residual[1]*1e3:+.3f} "
+                f"({residual[0]/pixel[0]:+.2f} px, {residual[1]/pixel[1]:+.2f} px)")
+    logger.info(f"RMS spot width measured / simulated [mm]: x={w_meas[0]*1e3:.2f} / {w_sim[0]*1e3:.2f}, y={w_meas[1]*1e3:.2f} / {w_sim[1]*1e3:.2f}")
+    logger.info(f"Beam angle: used {instrument.beam_angle:.4f} deg, MCPL estimate {info['mcpl_beam_angle']:.4f} deg")
+    logger.info(f"Wavelength: given {wavelength:.4f} Å, MCPL mean {info['mcpl_mean_wavelength']:.4f} Å")
     if np.any(np.abs(residual / pixel) > residual_warning_pixels):
-        print(f"WARNING: the simulated direct beam is more than {residual_warning_pixels} pixel off the measured one. The offset "
-              f"above describes the measurement; the difference points at the McStas beam (direction, position, slits), "
-              f"the beam angle or the wavelength. If the McStas beam is known to be right, the offset that makes the "
-              f"simulation match is [{results['simulation_matched_offset'][0]:.6f}, {results['simulation_matched_offset'][1]:.6f}].")
+        logger.warning(f"WARNING: the simulated direct beam is more than {residual_warning_pixels} pixel off the measured one. The offset "
+                       f"above describes the measurement; the difference points at the McStas beam (direction, position, slits), "
+                       f"the beam angle or the wavelength. If the McStas beam is known to be right, the offset that makes the "
+                       f"simulation match is [{results['simulation_matched_offset'][0]:.6f}, {results['simulation_matched_offset'][1]:.6f}].")
     if abs(info['mcpl_mean_wavelength'] - wavelength) > 0.02 * wavelength:
-        print("WARNING: the mean wavelength of the MCPL file differs from --wavelength by more than 2%: wrong MCPL file or wavelength?")
+        logger.warning("WARNING: the mean wavelength of the MCPL file differs from --wavelength by more than 2%: wrong MCPL file or wavelength?")
     if experiment_time:
         measured_rate = measured.sum() / experiment_time
         results['intensity_factor'] = measured_rate / simulated.sum()
-        print(f"Intensity factor = measured counts / experiment_time / simulated rate on the detector = "
-              f"{measured.sum():.0f} / {experiment_time} / {simulated.sum():.2f} = {results['intensity_factor']:.4f}")
+        logger.info(f"Intensity factor = measured counts / experiment_time / simulated rate on the detector = "
+                    f"{measured.sum():.0f} / {experiment_time} / {simulated.sum():.2f} = {results['intensity_factor']:.4f}")
         from .nexus_reader import warn_if_duration_mismatch
         warn_if_duration_mismatch([filepath], experiment_time, label=filepath)
     if figure:
@@ -371,14 +372,14 @@ def direct_beam_profiles_figure(measured, simulations, x_rel, y_rel, figure, sav
     else:
         path = f"{savename}.{figure}"
         plt.savefig(path, dpi=120)
-        print(f"Created {path}")
+        logger.info(f"Created {path}")
     plt.close(fig)
-    print("Beam FWHM of the cuts [mm] (x / y): " + "; ".join("%s %.1f / %.1f" % (k, v[0] * 1e3, v[1] * 1e3) for k, v in widths.items()))
+    logger.info("Beam FWHM of the cuts [mm] (x / y): " + "; ".join("%s %.1f / %.1f" % (k, v[0] * 1e3, v[1] * 1e3) for k, v in widths.items()))
     win = widths['measured']   # RMS within +-1 measured FWHM of the measured centre
     rms = {'measured': (_rms(mx, x_rel, cx, win[0]), _rms(my, y_rel, cy, win[1]))}
     rms.update({label: (_rms(cut_x(image * measured.sum() / image.sum()), x_rel, cx, win[0]),
                         _rms(cut_y(image * measured.sum() / image.sum()), y_rel, cy, win[1])) for label, image in simulations})
-    print("Beam RMS width of the cuts within +-1 measured FWHM [mm] (x / y): " + "; ".join("%s %.2f / %.2f" % (k, v[0] * 1e3, v[1] * 1e3) for k, v in rms.items()))
+    logger.info("Beam RMS width of the cuts within +-1 measured FWHM [mm] (x / y): " + "; ".join("%s %.2f / %.2f" % (k, v[0] * 1e3, v[1] * 1e3) for k, v in rms.items()))
     return {label: {'fwhm': widths[label], 'rms': rms[label]} for label in widths}
 
 
@@ -427,7 +428,7 @@ def _direct_beam_figure(measured, simulated, x_lab, y_lab, c_meas, c_sim, figure
     else:
         path = f"{savename}.{figure}"
         plt.savefig(path)
-        print(f"Created {path}")
+        logger.info(f"Created {path}")
 
 
 def measure_incident_angle(sample_filepath, direct_beam_filepath, instrument_name='d22', sample_orientation=1,
@@ -480,8 +481,8 @@ def measure_incident_angle(sample_filepath, direct_beam_filepath, instrument_nam
     i, j = _smoothed_maximum(sample, allowed)
     (s, c), _, inside = _window_centroid(sample, along, across, (along[i, j], across[i, j]), half)
     _warn_if_cut(sample, inside, f"specular window of {sample_filepath}")
-    print(f"Specular window: +-{half[0] * 1e3:.1f} mm along the sample normal x +-{half[1] * 1e3:.1f} mm across it, {how}. "
-          f"To set it: --specular_window {half[0]:.4f} {half[1]:.4f}")
+    logger.info(f"Specular window: +-{half[0] * 1e3:.1f} mm along the sample normal x +-{half[1] * 1e3:.1f} mm across it, {how}. "
+                f"To set it: --specular_window {half[0]:.4f} {half[1]:.4f}")
     measured_alpha = float(np.rad2deg(0.5 * np.arctan(s / L)))
     spot = c_direct + s * normal + c * tangent
     if figure:
@@ -537,7 +538,7 @@ def _incident_angle_figure(direct, sample, x_rel, y_rel, c_direct, spot, normal,
     else:
         path = f"{savename}.{figure}"
         plt.savefig(path)
-        print(f"Created {path}")
+        logger.info(f"Created {path}")
 
 
 def create_argparser():
@@ -552,7 +553,7 @@ def create_argparser():
     parser.add_argument('--nxs_data_path', type=str, default=None, help='Explicit HDF5 path to the detector data inside the NeXus file, e.g. "entry0/data1/MultiDetector1_data". Overrides the default paths that are otherwise tried automatically.')
     parser.add_argument('--beam_window', type=float, nargs=2, metavar=('HALF_X', 'HALF_Y'), default=None, help=f"Half-sizes [m] of the rectangular window (along the detector x and y axes) in which the direct-beam centroid is computed. Default: {BEAM_WINDOW_WIDTHS:g} RMS widths of the beam on each axis, determined from the image (printed with the option that reproduces it).")
     parser.add_argument('--specular_window', type=float, nargs=2, metavar=('HALF_ALONG', 'HALF_ACROSS'), default=None, help=f"Half-sizes [m] of the rectangular window (along and across the sample normal) in which the specular centroid is computed (with --sample_nxs). Default: the direct-beam window size across the normal and {SPECULAR_ALONG_FACTOR:g} times it along the normal (printed with the option that reproduces it).")
-    parser.add_argument('--verbose', action='store_true', help="Print the direct-beam centroid and the predicted landing point.")
+    parser.add_argument('--verbose', action='store_true', help="Show the debug messages (the direct-beam centroid and the predicted landing point).")
     check = parser.add_argument_group('Cross-checks (optional)')
     check.add_argument('--mcpl', type=str, default=None, help="McStas MCPL file of the direct-beam configuration: ray-trace it with the found offset and compare the simulated with the measured direct beam (centroid residual, widths, beam angle, wavelength, intensity factor).")
     check.add_argument('--experiment_time', type=float, default=None, help="Duration of the direct-beam measurement [s], for the intensity factor (with --mcpl).")
@@ -571,8 +572,11 @@ def create_argparser():
     return parser
 
 def main():
+    from .logs import setup_logging
+    setup_logging()
     parser = create_argparser()
     args = parser.parse_args()
+    setup_logging(args.verbose)
     if args.experiment_time and not args.mcpl:
         parser.error("--experiment_time requires --mcpl.")
     if args.figure and not (args.mcpl or args.sample_nxs):
@@ -588,11 +592,10 @@ def main():
             wavelength=args.wavelength,
             sample_orientation=args.sample_orientation,
             instrument_name=args.instrument,
-            verbose=args.verbose,
             nxs_data_path=args.nxs_data_path,
             beam_window=args.beam_window
         )
-        print(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
+        logger.info(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
         from .instrument_defaults import resolve_instrument_parameters
         geometry_params = resolve_instrument_parameters(args.instrument)
         if args.beam_angle is not None:
@@ -617,19 +620,19 @@ def main():
                                                     beam_window=args.beam_window, specular_window=args.specular_window,
                                                     alpha=args.alpha, figure=args.figure,
                                                     savename=f"{args.savename}_incident_angle")
-            print(f"\nIncident angle measured from the specular spot of {args.sample_nxs}: {alpha_measured:.4f} deg")
+            logger.info(f"\nIncident angle measured from the specular spot of {args.sample_nxs}: {alpha_measured:.4f} deg")
             result.update({'sample_file': os.path.abspath(args.sample_nxs), 'alpha_measured_deg': float(alpha_measured)})
             if args.alpha is not None:
-                print(f"Given --alpha: {args.alpha:.4f} deg (difference {alpha_measured - args.alpha:+.4f} deg)")
+                logger.info(f"Given --alpha: {args.alpha:.4f} deg (difference {alpha_measured - args.alpha:+.4f} deg)")
                 if abs(alpha_measured - args.alpha) > max(0.05 * abs(args.alpha), 0.01):
-                    print("WARNING: the measured incident angle differs from --alpha by more than 5% (or 0.01 deg): check the "
-                          "incident angle, the sample orientation, and the sample alignment.")
+                    logger.warning("WARNING: the measured incident angle differs from --alpha by more than 5% (or 0.01 deg): check the "
+                                   "incident angle, the sample orientation, and the sample alignment.")
         if args.json:
             with open(args.json, 'w') as f:
                 json.dump(result, f, indent=2)
-            print(f"Created {args.json} (use it as --instrument_detector_centre_offset {args.json})")
+            logger.info(f"Created {args.json} (use it as --instrument_detector_centre_offset {args.json})")
     except Exception as e:
-        print(f"Error: {e}")
+        logger.error(f"Error: {e}")
         sys.exit(1)
 
 

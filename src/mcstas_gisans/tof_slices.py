@@ -19,12 +19,16 @@ in the band (WavelengthSlice.pixel_selection), so that the specular Qz = 2 k sin
 is followed from slice to slice, and every TOF bin of a slice uses the same detector rows.
 """
 
+import logging
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .gisans_graph import H_OVER_MN
+
+logger = logging.getLogger(__name__)
+
 
 # Relative margin of the TOF limits of the MCPL input (mcpl_tof_limits): the MCPL file is filtered with the TOF range
 # of the slices widened by this fraction on both sides, for the moderator emission time and an MCPL plane upstream of
@@ -281,8 +285,8 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
             q_index[pixels[inside], j] = iy[inside] * n_z + iz[inside]
             outside += int(np.count_nonzero(~inside))
         if outside:
-            print(f"Wavelength slice {lambda_min:g}-{lambda_max:g} AA: {outside} of {int(np.count_nonzero(in_slice))} "
-                  f"(pixel, TOF bin) cells are outside its Q grid and not used.")
+            logger.info(f"Wavelength slice {lambda_min:g}-{lambda_max:g} AA: {outside} of {int(np.count_nonzero(in_slice))} "
+                        f"(pixel, TOF bin) cells are outside its Q grid and not used.")
 
         # one count per pixel over the slice, in proportion to the TOF bin widths
         slice_width = np.sum(np.where(in_slice, widths, 0.0), axis=1, keepdims=True)

@@ -7,6 +7,7 @@ them through BornAgain simulations to generate Q values for each incident
 particle, and saves the result for further analysis or plotting.
 """
 
+import logging
 import os
 import sys
 import tempfile
@@ -24,6 +25,9 @@ from .input_output import get_particles, save_simulation_results_as_scipp
 from .preconditioning import precondition
 from .tof_filtering import get_tof_filtering_limits
 from .parameters import pack_parameters, set_outgoing_directions_from_sampling, neutron_angle_windows, ANGLE_WINDOW_RESOLUTION_SIGMAS
+
+logger = logging.getLogger(__name__)
+
 
 def _grid_centres(angle_range: List[float], n_horizontal: int, n_vertical: int, jitter_phi: float, jitter_alpha: float) -> Tuple[np.ndarray, np.ndarray]:
     """
@@ -211,7 +215,7 @@ def get_result_intensities(res: Any) -> np.ndarray:
         pout = np.array(res.flatVector()).reshape(ny, nx)
         pout = np.flipud(pout)
     else:
-        print("ERROR: Could not extract data from the simulation result.")
+        logger.error("ERROR: Could not extract data from the simulation result.")
         sys.exit("Terminating script due to incompatible BornAgain version.")
     return pout
 
@@ -451,7 +455,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
         show_progress = multiprocessing.parent_process() is None
         for id, particle in enumerate(particles):
             if show_progress and id % 200 == 0:
-                print(f'{id:10}/{len(particles)}', flush=True)
+                logger.info(f'{id:10}/{len(particles)}')
 
             rng = seed_particle_rng(random_seed, start_index + id)
             p, x, y, z, vx, vy, vz, wavelength, t, *polarization = particle
@@ -576,10 +580,13 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
 _WORKER_PARAMS: Optional[List[Dict[str, Any]]] = None
 
 
-def _set_worker_params(params_list: List[Dict[str, Any]]) -> None:
-    """Initializer of the worker processes: the parameters are sent once per process, not with every chunk."""
+def _set_worker_params(params_list: List[Dict[str, Any]], log_level: int = logging.INFO) -> None:
+    """Initializer of the worker processes: the parameters are sent once per process, not with every chunk; the
+    logging of the process (its lines labelled host:pid)."""
     global _WORKER_PARAMS
     _WORKER_PARAMS = params_list
+    from .logs import setup_worker_logging
+    setup_worker_logging(log_level <= logging.DEBUG)
 
 
 def _process_member_chunk_local(particles: Any, start_index: int, member: int) -> Dict[str, Any]:
@@ -636,8 +643,8 @@ def process_particles_parallelly(particles: Any, params: Dict[str, Any], process
     from .cluster import get_coordinator
     if get_coordinator() is None:
         process_number = max(1, min(int(process_number), len(particles)))
-        print(f"Number of parallel processes: {process_number} (number of physical CPU cores: {get_available_cores()}), "
-              f"{describe_bornagain_threads(params, process_number)}")
+        logger.info(f"Number of parallel processes: {process_number} (number of physical CPU cores: {get_available_cores()}), "
+                    f"{describe_bornagain_threads(params, process_number)}")
         if process_number == 1:
             return simulate_in_this_process(particles, params)
     return process_batch_parallelly(particles, [params], process_number, chunks_per_process)[0]
@@ -686,7 +693,7 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
         # OOM killer) breaks the pool, which raises BrokenProcessPool. (multiprocessing.Pool replaces a
         # killed worker and waits forever for its lost task.)
         executor = ProcessPoolExecutor(max_workers=min(process_number, len(tasks)), initializer=_set_worker_params,
-                                       initargs=(params_list,))
+                                       initargs=(params_list, logging.getLogger('mcstas_gisans').getEffectiveLevel()))
         futures = {executor.submit(_process_member_chunk_local, *task): i for i, task in enumerate(tasks)}
         try:
             from concurrent.futures import as_completed
@@ -723,8 +730,8 @@ def report_parallel_efficiency(busy_seconds: float, wall_seconds: float, process
     if wall_seconds < 10.0 or processes < 1:
         return
     efficiency = busy_seconds / (wall_seconds * processes)
-    print(f"Parallel efficiency: {100 * efficiency:.0f}% (busy time of the {n_chunks} chunks {busy_seconds:.0f} s / "
-          f"({wall_seconds:.0f} s wall x {processes} processes))", flush=True)
+    logger.info(f"Parallel efficiency: {100 * efficiency:.0f}% (busy time of the {n_chunks} chunks {busy_seconds:.0f} s / "
+                f"({wall_seconds:.0f} s wall x {processes} processes))")
 
 
 def _remove_files(paths: List[str]) -> None:
@@ -819,8 +826,11 @@ def main() -> None:
     runs the BornAgain DWBA simulation, and saves the output dataset.
     """
     from .run_cli import create_argparser, parse_args
+    from .logs import setup_logging
+    setup_logging()
     parser = create_argparser()
     args = parse_args(parser)
+    setup_logging(args.verbose)
 
     tof_limits = get_tof_filtering_limits(args)
     particles, particle_type, mcpl_metadata = get_particles(args.filename, args.intensity_factor, tof_limits, args.input_weight_limit, use_polarization=args.use_polarization)
@@ -836,7 +846,7 @@ def main() -> None:
     else:
         suffix = f"{args.outgoing_directions_horizontal}_{args.outgoing_directions_vertical}"
     savename = f"q_events_pix{suffix}" if args.savename == '' else args.savename
-    print('Number of particles being processed: ', len(particles))
+    logger.info('%s %s', 'Number of particles being processed: ', len(particles))
 
     params = pack_parameters(args, particle_type)
     from .cluster import setup_from_args
@@ -870,7 +880,7 @@ def _remove_event_dir(event_dir: str) -> None:
     try:
         os.rmdir(event_dir)
     except OSError as error:
-        print(f"WARNING: could not remove the event directory {event_dir}: {error}")
+        logger.warning(f"WARNING: could not remove the event directory {event_dir}: {error}")
 
 if __name__=='__main__':
     main()

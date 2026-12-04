@@ -1,6 +1,7 @@
 """
 The drivers of mg_fit: the automated fit (all optimisers, continuation, joint two-sample fits) and the parameter scan. (Split from fit.py, review D-01.)
 """
+import logging
 import copy
 import itertools
 import numpy as np
@@ -17,6 +18,8 @@ from .fit_loss import background_entries, band_description, loss_keys, objective
 from .fit_plots import create_fit_evolution_gif, save_joint_comparison_plot
 from .fit_summary import format_fit_value, format_time, save_and_print_summary, save_summary_csv
 from .parameters import set_outgoing_directions_from_sampling
+
+logger = logging.getLogger(__name__)
 
 
 def parse_joint_fit_arguments(args: Any) -> Tuple[List[str], List[float], List[Tuple[Optional[float], Optional[float]]], Dict[str, int], Dict[str, int]]:
@@ -196,7 +199,7 @@ def run_automated_fit(
     is_joint_fit = bool(getattr(args, 'nxs2', None) or getattr(args, 'fit2', None) or getattr(args, 'fit_common', None))
 
     if is_joint_fit:
-        print("\n========== JOINT / DUAL-SAMPLE FITTING MODE ==========")
+        logger.info("\n========== JOINT / DUAL-SAMPLE FITTING MODE ==========")
         args2 = make_secondary_args(args)
         hist_nxs2, hist_nxs_error2, y_edges_nxs2, z_edges_nxs2, mask2, _, _ = prepare_experimental_data(args2)
 
@@ -231,19 +234,19 @@ def run_automated_fit(
     if polish_method and optimizer != 'differential-evolution':
         raise ValueError("--polish requires --optimizer differential-evolution")
 
-    print(f"\nStarting automated optimization using {args.optimizer.upper()} optimizer"
-          + (f", then a {polish_method} polish of its best point" if polish_method else '') + "...")
-    print(f"Parameters to fit: {param_names}")
+    logger.info(f"\nStarting automated optimization using {args.optimizer.upper()} optimizer"
+                + (f", then a {polish_method} polish of its best point" if polish_method else '') + "...")
+    logger.info(f"Parameters to fit: {param_names}")
     if fit_integers:
-        print(f"Integer parameters: {sorted(list(fit_integers))}" + (" (fixed at the DE best during the polish)" if polish_method else ''))
-    print(f"Initial guess x0: {x0}")
-    print(f"Bounds: {bounds}")
-    print(f"Max evaluations: {args.max_evals}" + (f" (+ at most {args.polish_max_evals} for the polish)" if polish_method else ''))
+        logger.info(f"Integer parameters: {sorted(list(fit_integers))}" + (" (fixed at the DE best during the polish)" if polish_method else ''))
+    logger.info(f"Initial guess x0: {x0}")
+    logger.info(f"Bounds: {bounds}")
+    logger.info(f"Max evaluations: {args.max_evals}" + (f" (+ at most {args.polish_max_evals} for the polish)" if polish_method else ''))
     objective_key = objective_loss_key(args)
-    print(f"Loss metric: {objective_key}" + (f" (of the Qy profile of {band_description(args)}, --fit_objective 1d)"
-                                             if objective_key != args.loss_function else ''))
-    print(f"Convergence tolerances: xatol={args.xatol}, fatol={args.fatol}"
-          + (f"; polish: xatol={args.polish_xatol}, fatol={args.polish_fatol}" if polish_method else ''))
+    logger.info(f"Loss metric: {objective_key}" + (f" (of the Qy profile of {band_description(args)}, --fit_objective 1d)"
+                                                   if objective_key != args.loss_function else ''))
+    logger.info(f"Convergence tolerances: xatol={args.xatol}, fatol={args.fatol}"
+                + (f"; polish: xatol={args.polish_xatol}, fatol={args.polish_fatol}" if polish_method else ''))
 
     if getattr(args, 'de_parallel', False):
         if optimizer != 'differential-evolution':
@@ -251,7 +254,7 @@ def run_automated_fit(
         if getattr(args, 'de_continue', None):
             raise ValueError("--de_parallel cannot be combined with --de_continue (its population is recovered with "
                              "scipy's immediate updating)")
-        print("Differential Evolution: the members of every generation are simulated together (--de_parallel)")
+        logger.info("Differential Evolution: the members of every generation are simulated together (--de_parallel)")
 
     continuation = None
     if getattr(args, 'de_continue', None):
@@ -259,11 +262,11 @@ def run_automated_fit(
             raise ValueError("--de_continue requires --optimizer differential-evolution")
         continuation = load_de_continuation(args.de_continue, param_names, objective_key,
                                             fit_optimize.de_population_size(len(param_names), args.popsize))
-        print(f"Starting from the population of the DE fit {continuation['summary_path']}: {len(continuation['records'])} evaluations "
-              f"(last #{continuation['last_eval_index']}), recovered population of {len(continuation['energies'])}, "
-              f"losses {np.min(continuation['energies']):.4f} .. {np.max(continuation['energies']):.4f} "
-              f"(spread {np.std(continuation['energies']):.4f}); best so far #"
-              f"{min(continuation['records'], key=lambda r: r[objective_key] if not isinstance(r[objective_key], str) else np.inf)['eval_index']}")
+        logger.info(f"Starting from the population of the DE fit {continuation['summary_path']}: {len(continuation['records'])} evaluations "
+                    f"(last #{continuation['last_eval_index']}), recovered population of {len(continuation['energies'])}, "
+                    f"losses {np.min(continuation['energies']):.4f} .. {np.max(continuation['energies']):.4f} "
+                    f"(spread {np.std(continuation['energies']):.4f}); best so far #"
+                    f"{min(continuation['records'], key=lambda r: r[objective_key] if not isinstance(r[objective_key], str) else np.inf)['eval_index']}")
 
     if run is None:
         run = fit_restart.prepare_output_dir(args, getattr(args, '_settings', None) or fit_restart.settings_fingerprint(args))
@@ -277,7 +280,7 @@ def run_automated_fit(
     start_total_time = time.time()
     fit_background = getattr(args, 'fit_background', False)
     if fit_background:
-        print("Flat background: fitted for each evaluation (--fit_background)")
+        logger.info("Flat background: fitted for each evaluation (--fit_background)")
 
     def point_string(display_point: Dict[str, Any]) -> str:
         return ', '.join(f"{k}={v}" if isinstance(v, int) else f"{k}={format_fit_value(v)}" for k, v in display_point.items())
@@ -288,8 +291,8 @@ def run_automated_fit(
         avg_iter_time = (time.time() - start_total_time) / new_evals
         total_budget = eval_offset + (budget['de'] or 0) + ((budget['polish'] or 0) if polish_method else 0)
         eta = avg_iter_time * max(0, total_budget - eval_counter[0])
-        print(f"Fit Eval #{eval_counter[0]}/{total_budget}: {message} | Iter: {eval_duration:.2f}s | Avg: {avg_iter_time:.2f}s | "
-              f"ETA: {format_time(eta)}" + (f" | phase {phase[0]}" if polish_method else ''))
+        logger.info(f"Fit Eval #{eval_counter[0]}/{total_budget}: {message} | Iter: {eval_duration:.2f}s | Avg: {avg_iter_time:.2f}s | "
+                    f"ETA: {format_time(eta)}" + (f" | phase {phase[0]}" if polish_method else ''))
 
     # mg_fit --de_parallel: the simulations of a generation, made together by de_batch_map before scipy asks for the
     # losses one by one (key: the parameter vector)
@@ -311,12 +314,12 @@ def run_automated_fit(
         cached = run.cache.next_cached(phase[0], x)
         if cached is not None:
             if cached['eval_index'] != eval_counter[0]:
-                print(f"WARNING: cached evaluation #{cached['eval_index']} answers request #{eval_counter[0]}")
+                logger.warning(f"WARNING: cached evaluation #{cached['eval_index']} answers request #{eval_counter[0]}")
             if cached.get('record') is not None:
                 records.append(cached['record'])
                 save_summary_csv(records, args.output_dir, "fit_summary.csv")
             run.record(cached, cached=True)
-            print(f"Fit Eval #{eval_counter[0]} (from the cache, phase {phase[0]}): {point_string(display_point)} --> {objective_key} = {cached['loss']:.4f}")
+            logger.info(f"Fit Eval #{eval_counter[0]} (from the cache, phase {phase[0]}): {point_string(display_point)} --> {objective_key} = {cached['loss']:.4f}")
             return cached['loss']
         run.print_retrace_done()
         entry = {'eval_index': eval_counter[0], 'phase': phase[0], 'x': [float(v) for v in x]}
@@ -433,8 +436,8 @@ def run_automated_fit(
             for x, r1, r2 in zip(to_simulate, results1, results2):
                 prefetched[x_key(x)] = (r1, r2)
             elapsed = time.time() - t0
-            print(f"DE generation: {len(to_simulate)} of {len(points)} points simulated together in {elapsed:.1f} s "
-                  f"({elapsed / len(to_simulate):.2f} s per point)", flush=True)
+            logger.info(f"DE generation: {len(to_simulate)} of {len(points)} points simulated together in {elapsed:.1f} s "
+                        f"({elapsed / len(to_simulate):.2f} s per point)")
         losses = [func(x) for x in points]
         prefetched.clear()
         return losses
@@ -451,7 +454,7 @@ def run_automated_fit(
                 batch_map=de_batch_map if getattr(args, 'de_parallel', False) else None)
             phases.append(("differential evolution", opt_res))
             if polish_method:
-                print(f"\n========== POLISH: {polish_method} from the DE best (loss {opt_res.fun:.4f}) ==========")
+                logger.info(f"\n========== POLISH: {polish_method} from the DE best (loss {opt_res.fun:.4f}) ==========")
                 phase[0] = 'polish'
                 polish_res, _ = fit_optimize.polish(objective_function, opt_res.x, bounds, integer_mask, polish_method,
                                                     args.polish_max_evals, args.polish_xatol, args.polish_fatol)
@@ -475,7 +478,7 @@ def run_automated_fit(
         (and best_fit_s2 for sample 2 of a joint fit), the input of mg_plot --compare_fits; check its loss."""
         values = [int(np.round(best_rec[n])) if is_integer(n) else float(best_rec[n]) for n in param_names]
         png_backup, args.png = args.png, False
-        print(f"\nSimulating the best point (evaluation #{best_rec['eval_index']}) once more to save it (--no_save_best skips this)")
+        logger.info(f"\nSimulating the best point (evaluation #{best_rec['eval_index']}) once more to save it (--no_save_best skips this)")
         try:
             metrics1, _, _ = run_simulation_evaluation(
                 {name: values[idx] for name, idx in s1_map.items()}, args, particles, particle_type, hist_nxs,
@@ -494,10 +497,10 @@ def run_automated_fit(
             args.png = png_backup
         recorded = float(best_rec[objective_key])
         if np.isclose(loss, recorded, rtol=1e-9, atol=0):
-            print(f"Best point saved; its {objective_key} {loss:.6g} is that of evaluation #{best_rec['eval_index']}")
+            logger.info(f"Best point saved; its {objective_key} {loss:.6g} is that of evaluation #{best_rec['eval_index']}")
         else:
-            print(f"WARNING: the saved best point gives {objective_key} {loss:.6g}, but evaluation #{best_rec['eval_index']} "
-                  f"recorded {recorded:.6g} (an evaluation retraced from another machine or code version?)")
+            logger.warning(f"WARNING: the saved best point gives {objective_key} {loss:.6g}, but evaluation #{best_rec['eval_index']} "
+                           f"recorded {recorded:.6g} (an evaluation retraced from another machine or code version?)")
         return sorted(f for f in os.listdir(args.output_dir) if f.startswith('best_fit') and f.endswith(('.h5', '.npz')))
 
     main_res = phases[0][1]
@@ -551,7 +554,7 @@ def run_automated_fit(
             try:
                 result['best_fit_files'] = save_best_fit()
             except Exception as error:  # never lose a finished fit over the extra file
-                print(f"WARNING: the best point could not be simulated and saved: {error!r}")
+                logger.warning(f"WARNING: the best point could not be simulated and saved: {error!r}")
     run.finish('finished', result['message'], result)
 
     if args.gif:
@@ -603,7 +606,7 @@ def run_parameter_scan(
         grid.append(dict(zip(keys, combo)))
 
     total_evals = len(grid)
-    print(f"Starting parameter scan with {total_evals} configurations...")
+    logger.info(f"Starting parameter scan with {total_evals} configurations...")
 
     records = []
     start_total_time = time.time()
@@ -611,7 +614,7 @@ def run_parameter_scan(
     for idx, grid_point in enumerate(grid):
         iter_start_time = time.time()
         current_count = idx + 1
-        print(f"\n[{current_count}/{total_evals}] Running simulation with: {grid_point}")
+        logger.info(f"\n[{current_count}/{total_evals}] Running simulation with: {grid_point}")
         metrics, record, _ = run_simulation_evaluation(
             grid_point, args, particles, particle_type, hist_nxs, hist_nxs_error, y_edges_nxs, z_edges_nxs, mask,
             label_prefix="sim", save_simulation_output=True, mcpl_metadata=mcpl_metadata
@@ -627,7 +630,7 @@ def run_parameter_scan(
             if getattr(args, 'fit_background', False) else ''
         loss_str = ', '.join(f"{key}={metrics[key]:.4e}" if key.startswith('log_residual') else f"{key}={metrics[key]:.4f}"
                              for key in loss_keys(metrics))
-        print(f"Fit results: {loss_str}{background_str} | Iter: {iter_duration:.2f}s | Avg: {avg_iter_time:.2f}s | ETA: {format_time(eta)}")
+        logger.info(f"Fit results: {loss_str}{background_str} | Iter: {iter_duration:.2f}s | Avg: {avg_iter_time:.2f}s | ETA: {format_time(eta)}")
         records.append(record)
         save_summary_csv(records, args.output_dir, "scan_summary.csv")
 

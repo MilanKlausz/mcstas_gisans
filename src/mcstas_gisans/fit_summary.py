@@ -1,10 +1,13 @@
 """
 The summaries of mg_fit: the CSV of all evaluations and the readable table of the results (.txt). (Split from fit.py, review D-01.)
 """
+import logging
 import csv
 import numpy as np
 import os
 from typing import Any, Dict, List, Optional, Union
+
+logger = logging.getLogger(__name__)
 
 
 def format_time(seconds: Optional[float]) -> str:
@@ -164,7 +167,7 @@ def save_and_print_summary(
         summary_lines.append(extra_summary_text)
 
     summary_text_block = "\n".join(summary_lines)
-    print("\n" + summary_text_block)
+    logger.info("\n" + summary_text_block)
     with open(text_path, 'w') as f:
         f.write(summary_text_block + "\n")
-    print(f"\n{title_header} complete! Evaluations saved to {summary_path}, the results table to {text_path}")
+    logger.info(f"\n{title_header} complete! Evaluations saved to {summary_path}, the results table to {text_path}")

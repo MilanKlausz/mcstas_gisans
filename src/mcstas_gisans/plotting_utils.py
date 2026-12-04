@@ -2,11 +2,15 @@
 Collection of plotting functions
 """
 
+import logging
 import numpy as np
 # from neutron_utilities import calculate_wavelength
 import matplotlib.pyplot as plt
 import matplotlib.colors as colors
 from typing import Optional, List, Tuple, Any, Dict
+
+logger = logging.getLogger(__name__)
+
 
 def show_or_save(output: str, filename_base: str) -> None:
     """
@@ -29,7 +33,7 @@ def show_or_save(output: str, filename_base: str) -> None:
     elif output != 'none':
         filename = filename_base + output
         plt.savefig(filename, dpi=300)
-        print(f"Created {filename}")
+        logger.info(f"Created {filename}")
 
 def log_plot_2d(
     hist: np.ndarray,

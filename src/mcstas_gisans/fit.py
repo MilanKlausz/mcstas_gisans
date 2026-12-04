@@ -17,6 +17,7 @@ from .fit_cli import create_fit_parser
 from .fit_data import (_set_simulated_angle_range, load_and_precondition_particles, prepare_experimental_data, resolve_exposure)
 from .fit_driver import parse_joint_fit_arguments, run_automated_fit, run_parameter_scan
 from .fit_loss import band_description, has_qz_band, qz_band_profile
+from .logs import setup_logging
 from .masking import save_view_masks_plot
 from .parameters import set_outgoing_directions_from_sampling
 from .run_cli import parse_args as parse_run_args
@@ -121,8 +122,10 @@ def main() -> None:
     """
     Main entry point for fit.py. Parses arguments and delegates to run_automated_fit or run_parameter_scan.
     """
+    setup_logging()
     parser = create_fit_parser()
     args = parse_run_args(parser)
+    setup_logging(args.verbose)
     args._settings = fit_restart.settings_fingerprint(args, {action.dest for action in parser._actions})
     os.makedirs(args.output_dir, exist_ok=True)
 

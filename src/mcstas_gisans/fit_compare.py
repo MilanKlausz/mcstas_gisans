@@ -14,6 +14,7 @@ of the band (the fit's --q_min/--q_max or --band_exit_angle): the measured count
 and the Qy bins that took part in the fit highlighted. Monochromatic fits only (TOF fits save best_fit*.npz, which
 mg_plot shows directly).
 """
+import logging
 import argparse
 import contextlib
 import io
@@ -22,6 +23,9 @@ import os
 from typing import Any, Dict, List
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
+
 
 FIT_COLORS = ('red', 'blue', 'green', 'orange', 'purple', 'brown', 'magenta', 'cyan')
 _SAMPLE_FILES = ('best_fit.h5', 'best_fit_s2.h5')
@@ -101,8 +105,8 @@ def load_fit(directory: str, verbose: bool = False) -> Dict[str, Any]:
         recorded = record.get(loss_key if not joint else f'{loss_key}_sample{index}')
         loss = calculate_fitness(hist_nxs, expected, mc_error)[loss_key]
         if recorded is not None and not np.isclose(loss, recorded, rtol=1e-6):
-            print(f"WARNING: {directory}/{name}: {loss_key} {loss:.6g} from the saved simulation, but the fit recorded "
-                  f"{recorded:.6g}")
+            logger.warning(f"WARNING: {directory}/{name}: {loss_key} {loss:.6g} from the saved simulation, but the fit recorded "
+                           f"{recorded:.6g}")
         band = getattr(args, 'band_pixels', None)
         q_band = (args.q_min, args.q_max) if has_qz_band(args) else None
         samples.append({'args': args, 'hist_raw': hist_raw, 'hist_nxs': hist_nxs, 'mask': mask, 'expected': expected,
@@ -136,13 +140,13 @@ def compare_fits_figure(directories: List[str], q_band=None, y_plot_range=None, 
     fits = [load_fit(directory) for directory in directories]
     n_samples = min(len(fit['samples']) for fit in fits)
     if any(len(fit['samples']) != n_samples for fit in fits):
-        print("WARNING: joint and single-sample fits are compared: only the first sample is shown.")
+        logger.warning("WARNING: joint and single-sample fits are compared: only the first sample is shown.")
     for s in range(n_samples):
         reference = fits[0]['samples'][s]['nxs']
         for fit in fits[1:]:
             if [os.path.basename(p) for p in fit['samples'][s]['nxs']] != [os.path.basename(p) for p in reference]:
-                print(f"WARNING: sample {s + 1}: {fit['name']} was fitted to other measured files ({fit['samples'][s]['nxs']}) "
-                      f"than {fits[0]['name']} ({reference}); each map shows its own measurement, the profile the first.")
+                logger.warning(f"WARNING: sample {s + 1}: {fit['name']} was fitted to other measured files ({fit['samples'][s]['nxs']}) "
+                               f"than {fits[0]['name']} ({reference}); each map shows its own measurement, the profile the first.")
 
     n_fits = len(fits)
     figure = plt.figure(figsize=(6.5 * n_fits + 1.5, 10 * n_samples))

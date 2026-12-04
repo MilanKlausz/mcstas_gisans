@@ -2,6 +2,11 @@
 """
 Instrument parameters used for data reduction
 """
+import copy
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 # 't0_monitor_name' is required to enable t0 correction based on McStas TOFLambda monitor
 # Wavelength Frame Multiplication requires the following options
@@ -139,7 +144,6 @@ def get_saga_subpulse_tof_limits(wavelength):
 
     return saga_subpulse_tof_limits[subpulse_id]
 
-import copy
 
 _initial_instrument_defaults = copy.deepcopy(instrument_defaults)
 
@@ -211,8 +215,8 @@ def _check_detector_centre_json(args, prefix, params):
     differences = detector_centre_json_warnings(entry[1], params, getattr(args, 'sample_orientation', None))
     if differences:
         _WARNED_JSON.add((entry[0], prefix))
-        print(f"WARNING: the detector centre offset of {entry[0]} was found with another geometry than this run's:\n  "
-              + "\n  ".join(differences) + "\n  Find the offset again with mg_beam_centre_correction for this geometry.")
+        logger.warning(f"WARNING: the detector centre offset of {entry[0]} was found with another geometry than this run's:\n  "
+                    + "\n  ".join(differences) + "\n  Find the offset again with mg_beam_centre_correction for this geometry.")
 
 
 def set_instrument_parameters(args, instrument_name=None):

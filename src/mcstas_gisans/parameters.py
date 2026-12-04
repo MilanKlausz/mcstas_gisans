@@ -1,9 +1,12 @@
 
+import logging
 import numpy as np
 
 from .instrument_defaults import get_instrument_parameters
 from .instrument import Instrument
 from .sample import Sample
+
+logger = logging.getLogger(__name__)
 
 
 # Noise of the direction sampling per pixel: about SAMPLING_NOISE_COEFFICIENT / sqrt(rays per pixel), with the rays
@@ -30,7 +33,7 @@ def outgoing_directions_for_sampling(angle_range, detector, sample_detector_dist
     vertical axes, i.e. swapped for vertical samples.
     """
     if n_effective < 1:
-        print("WARNING: No incident neutron hits the sample, the outgoing directions are chosen as for a single neutron.")
+        logger.warning("WARNING: No incident neutron hits the sample, the outgoing directions are chosen as for a single neutron.")
         n_effective = 1
     pixel_deg_h = np.degrees(detector.pixel_size_y_bornagain / sample_detector_distance)
     pixel_deg_v = np.degrees(detector.pixel_size_z_bornagain / sample_detector_distance)
@@ -195,10 +198,10 @@ def set_outgoing_directions_from_sampling(args, particles, particle_type):
     rays = max(n_effective, 1) * n_h * n_v * pixel_area_deg2 / angle_area_deg2
     sampling = getattr(args, 'sampling', None)
     target = f"sampling '{sampling}'" if sampling else f"rays_per_pixel {rays_per_pixel:g}"
-    print(f"Outgoing directions: {n_h} x {n_v}{window_text} ({target}: about {rays:.0f} rays per detector pixel (target {rays_per_pixel:g}) "
-          f"from {n_hit} neutrons hitting the sample, {n_effective:.0f} effective for their weights). Noise of the direction "
-          f"sampling about {100 * SAMPLING_NOISE_COEFFICIENT / np.sqrt(rays):.2g}% per pixel (the statistical noise of the MCPL file adds to it). "
-          f"To reproduce: --outgoing_directions_horizontal {n_h} --outgoing_directions_vertical {n_v}")
+    logger.info(f"Outgoing directions: {n_h} x {n_v}{window_text} ({target}: about {rays:.0f} rays per detector pixel (target {rays_per_pixel:g}) "
+                f"from {n_hit} neutrons hitting the sample, {n_effective:.0f} effective for their weights). Noise of the direction "
+                f"sampling about {100 * SAMPLING_NOISE_COEFFICIENT / np.sqrt(rays):.2g}% per pixel (the statistical noise of the MCPL file adds to it). "
+                f"To reproduce: --outgoing_directions_horizontal {n_h} --outgoing_directions_vertical {n_v}")
 
 
 def pack_parameters(args, particle_type):
@@ -209,12 +212,11 @@ def pack_parameters(args, particle_type):
 
     angle_range = get_simulated_angle_range(args, instrument)
     angle_window_region = getattr(args, 'angle_window_region', None)
-    if getattr(args, 'verbose', False):
-        if angle_window_region is not None:
-            r = angle_window_region
-            print(f"Simulated angles [deg]: the window of each neutron reaching horiz=[{r[0]:.4f}, {r[1]:.4f}], vert=[{r[2]:.4f}, {r[3]:.4f}]")
-        else:
-            print(f"Simulated angle range [deg]: horiz=[{angle_range[0]:.4f}, {angle_range[1]:.4f}], vert=[{angle_range[2]:.4f}, {angle_range[3]:.4f}]")
+    if angle_window_region is not None:
+        r = angle_window_region
+        logger.debug(f"Simulated angles [deg]: the window of each neutron reaching horiz=[{r[0]:.4f}, {r[1]:.4f}], vert=[{r[2]:.4f}, {r[3]:.4f}]")
+    else:
+        logger.debug(f"Simulated angle range [deg]: horiz=[{angle_range[0]:.4f}, {angle_range[1]:.4f}], vert=[{angle_range[2]:.4f}, {angle_range[3]:.4f}]")
 
     sample = Sample(args.sample_size_y, args.sample_size_x, args.model, args.sample_arguments,
                     getattr(args, 'allow_untested_bornagain_version', False))

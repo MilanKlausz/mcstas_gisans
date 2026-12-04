@@ -1,12 +1,16 @@
 """
 Create and run argparse command line interface for the run script
 """
+import logging
 import argparse
 from .cli_common import DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
 from typing import List
 
 from .instrument_defaults import instrument_defaults, required_keys_for_wfm, set_instrument_parameters
 from .sample import Sample
+
+logger = logging.getLogger(__name__)
+
 
 builtin_samples: List[str] = Sample.describe_builtin_samples()
 builtin_str: str = ', '.join(builtin_samples)
@@ -38,7 +42,7 @@ def create_argparser() -> argparse.ArgumentParser:
     parser.add_argument('--seed', type=int, default=None, help='Random seed for the Monte Carlo sampling (outgoing-direction jitter, detector resolution). Results are reproducible and independent of the number of parallel processes for a given seed. Default: a random seed, which is printed and stored in the output file. mg_fit uses the same seed for every evaluation.')
     parser.add_argument('--wavelength_selected', type=float, help='Wavelength (mean) in Angstrom selected by the monochromator. Only used for non-time-of-flight instruments.')
     parser.add_argument('--no_gravity', default=False, action='store_true', help='Do not take into account gravity.')
-    parser.add_argument('-v', '--verbose', default=False, action='store_true', help='Enable verbose logging.')
+    parser.add_argument('-v', '--verbose', default=False, action='store_true', help='Show the debug messages (e.g. the simulated angle range).')
 
     clusterGroup = parser.add_argument_group('Several cluster nodes', 'Process the neutrons of every simulation on several nodes of a cluster job: this process coordinates and runs --parallel_processes processes itself, and every other node runs mg_cluster_worker (see the fitting guide). The results are identical to a single-node run with the same --seed.')
     clusterGroup.add_argument('--cluster_nodes', type=int, default=1, help='Number of nodes, including this one (1: no other nodes). This process waits for --cluster_nodes - 1 mg_cluster_worker processes to connect.')
@@ -166,7 +170,7 @@ def parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
     if args.seed is None:
         import numpy as np
         args.seed = int(np.random.SeedSequence().entropy % 2**63)
-    print(f"Random seed: {args.seed}")
+    logger.info(f"Random seed: {args.seed}")
 
     # Resolve the instrument parameters (defaults + CLI overrides) once: args.instrument_params
     instr_params = set_instrument_parameters(args)

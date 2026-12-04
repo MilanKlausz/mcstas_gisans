@@ -26,7 +26,8 @@ def _start_worker(address_file, processes, code=None):
     env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, 'src') + os.pathsep + os.environ.get('PYTHONPATH', ''),
                TMPDIR=os.path.dirname(os.path.abspath(address_file)))  # the worker's node-local files in the test's folder
                                                                        # (a killed worker cannot remove them itself)
-    prelude = (code or '') + "\nfrom mcstas_gisans.cluster import run_worker\n"
+    prelude = ((code or '') + "\nfrom mcstas_gisans.cluster import run_worker\n"
+               "from mcstas_gisans.logs import setup_logging\nsetup_logging()\n")  # as mg_cluster_worker does
     script = prelude + f"run_worker({address_file!r}, {processes}, 60)\n"
     return subprocess.Popen([sys.executable, '-c', script], cwd=ROOT, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, start_new_session=True)

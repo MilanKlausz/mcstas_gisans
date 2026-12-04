@@ -3,11 +3,14 @@ Read particles from MCPL files (or .dat file)
 Read and write Scipp DataArrays from/to HDF5 files
 """
 
+import logging
 import numpy as np
 import mcpl
 from typing import List, Tuple, Any, Dict
 
 from .particle_calculations import get_block_converter
+
+logger = logging.getLogger(__name__)
 
 
 def print_tof_limits(tof_limits: List[float]) -> None:
@@ -21,9 +24,9 @@ def print_tof_limits(tof_limits: List[float]) -> None:
         Use [-inf, inf] for no filtering.
     """
     if tof_limits == [float('-inf'), float('inf')]:
-        print("No TOF filtering applied. Processing all particles from the input file.")
+        logger.info("No TOF filtering applied. Processing all particles from the input file.")
     else:
-        print(f"Using MCPL input TOF limits: {tof_limits[0]:.3f} - {tof_limits[1]:.3f} [millisecond]")
+        logger.info(f"Using MCPL input TOF limits: {tof_limits[0]:.3f} - {tof_limits[1]:.3f} [millisecond]")
 
 
 def get_particles(filename: str, intensity_factor: float, tof_limits: List[float], input_weight_limit: float, use_polarization: bool) -> Tuple[np.ndarray, Any]:
@@ -54,7 +57,7 @@ def get_particles(filename: str, intensity_factor: float, tof_limits: List[float
     """
     import sys  # Imported locally to keep top-level namespace clean
 
-    print(f'Reading particles from {filename}...')
+    logger.info(f'Reading particles from {filename}...')
     print_tof_limits(tof_limits)
     
     mcpl_metadata = None
@@ -110,7 +113,7 @@ def load_scipp_file(filename: str) -> Any:
     """
     import scipp as sc
 
-    print(f"Loading {filename}...")
+    logger.info(f"Loading {filename}...")
     return sc.io.hdf5.load_hdf5(filename)
 
 
@@ -282,8 +285,8 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
                          inst.detector.get_pixel_positions(inst.sample_detector_distance),
                          inst.nominal_source_sample_distance, str(params['instrument_name']), metadata,
                          sample_name=str(args.model))
-        print(f"Created {final_nxs} (NeXus NXevent_data, {len(columns['tof'])} events, sum of weights "
-              f"{float(np.sum(columns['weight'])):.6g})")
+        logger.info(f"Created {final_nxs} (NeXus NXevent_data, {len(columns['tof'])} events, sum of weights "
+                    f"{float(np.sum(columns['weight'])):.6g})")
         return
     # monochromatic instruments: the pixel histogram as a scipp DataGroup (.h5)
     positions = inst.detector.get_pixel_positions(inst.sample_detector_distance)
@@ -306,5 +309,5 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
     
     final_h5 = savename if savename.endswith('.h5') else f"{savename}.h5"
     sc.io.hdf5.save_hdf5(dataset, final_h5)
-    print(f"Created {final_h5} (Scipp DataGroup Format)")
-    print("Sum intensity in the scipp pixel-histogram: ", np.sum(result['pixelHist']))
+    logger.info(f"Created {final_h5} (Scipp DataGroup Format)")
+    logger.info('%s %s', "Sum intensity in the scipp pixel-histogram: ", np.sum(result['pixelHist']))

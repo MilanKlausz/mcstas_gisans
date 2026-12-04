@@ -1,6 +1,7 @@
 """
 The measured data of mg_fit and the incident particles: the exposure (--proton_charge, --reactor_power), the measured detector images or TOF events with their masks and wavelength slices, and the loading and preconditioning of the MCPL particles. (Split from fit.py, review D-01.)
 """
+import logging
 import numpy as np
 from typing import Any, Optional, Sequence, Tuple
 from .exposure import equivalent_experiment_time
@@ -10,6 +11,8 @@ from .masking import apply_mask, exit_angle_band_pixels, get_mask
 from .nexus_reader import read_nexus_data, warn_if_duration_mismatch
 from .parameters import angle_window_extent, angle_window_margin, build_instrument
 from .preconditioning import precondition
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_exposure(args: Any) -> None:
@@ -57,12 +60,12 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     nxs_paths = args.nxs if isinstance(args.nxs, list) else [args.nxs]
     nxs_data_path = getattr(args, 'nxs_data_path', None)
 
-    print(f"Loading experimental NeXus data from {len(nxs_paths)} file(s):")
+    logger.info(f"Loading experimental NeXus data from {len(nxs_paths)} file(s):")
     hist_list = []
     y_edges_nxs, z_edges_nxs = None, None
     for path in nxs_paths:
         hist, _, y_edges_nxs, z_edges_nxs = read_nexus_data(path, instrument, data_path=nxs_data_path)
-        print(f"  {path}: shape={hist.shape}, counts={np.sum(hist):.0f}")
+        logger.info(f"  {path}: shape={hist.shape}, counts={np.sum(hist):.0f}")
         hist_list.append(hist)
 
     if len(hist_list) > 1:
@@ -72,7 +75,7 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
 
     hist_nxs_raw = np.sum(hist_list, axis=0)
     hist_nxs_error_raw = np.sqrt(hist_nxs_raw)
-    print(f"Summed NeXus dataset of shape {hist_nxs_raw.shape}, total counts={np.sum(hist_nxs_raw):.0f}")
+    logger.info(f"Summed NeXus dataset of shape {hist_nxs_raw.shape}, total counts={np.sum(hist_nxs_raw):.0f}")
 
     warn_if_duration_mismatch(nxs_paths, measurement_time(args), label=f"{len(nxs_paths)} --nxs file(s)")
 
@@ -87,8 +90,8 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     )
     if getattr(args, 'mask_exit_angle_band', None) is not None:
         band_pixels = _exit_angle_band_image(instrument, wavelength_val, args.mask_exit_angle_band, hist_nxs_raw.shape)
-        print(f"--mask_exit_angle_band {args.mask_exit_angle_band[0]:g} {args.mask_exit_angle_band[1]:g}: "
-              f"{int(np.sum(band_pixels))} pixels have their exit angle in the band at {wavelength_val:g} AA")
+        logger.info(f"--mask_exit_angle_band {args.mask_exit_angle_band[0]:g} {args.mask_exit_angle_band[1]:g}: "
+                    f"{int(np.sum(band_pixels))} pixels have their exit angle in the band at {wavelength_val:g} AA")
         mask &= band_pixels
     # the pixels of the 1D band of the exit angle (qz_band_profile)
     args.band_pixels = None if getattr(args, 'band_exit_angle', None) is None else \
@@ -97,7 +100,7 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     hist_nxs = apply_mask(hist_nxs_raw, mask, np.nan)
     hist_nxs_error = apply_mask(hist_nxs_error_raw, mask, 0.0)
     n_unmasked = int(np.sum(np.isfinite(hist_nxs)))
-    print(f"Unmasked detector pixels used for the comparison: {n_unmasked}")
+    logger.info(f"Unmasked detector pixels used for the comparison: {n_unmasked}")
     if n_unmasked == 0 and not args.mask_view:
         raise ValueError("The mask excludes every detector pixel; nothing is left to compare.")
     if has_qz_band(args):
@@ -129,8 +132,8 @@ def _set_mask_angle_range(args: Any, instrument: Any, pixel_mask: np.ndarray) ->
         args.angle_window_region = None  # (args2 of a joint fit is a copy of args)
         args.angle_range = list(instrument.get_masked_angle_range(pixel_mask, factor=factor))
     fmt = lambda r: f"horiz=[{r[0]:.4f}, {r[1]:.4f}], vert=[{r[2]:.4f}, {r[3]:.4f}]"
-    print(f"Mask angle range [deg] (the unmasked pixels seen from the sample centre): {fmt(args.mask_angle_range)}"
-          + ("" if factor == 'auto' else f"; simulated with factor {factor:g}: {fmt(args.angle_range)}"))
+    logger.info(f"Mask angle range [deg] (the unmasked pixels seen from the sample centre): {fmt(args.mask_angle_range)}"
+                + ("" if factor == 'auto' else f"; simulated with factor {factor:g}: {fmt(args.angle_range)}"))
     # the unmasked pixels in the raw detector frame of the ray tracing (run.directions_reaching_region): the
     # outgoing directions aimed only at masked pixels are not simulated (unless --keep_masked_directions)
     args.direction_keep_pixels = None if getattr(args, 'keep_masked_directions', False) else raw_pixel_mask(instrument, pixel_mask)
@@ -176,13 +179,13 @@ def _print_qz_band(args: Any, hist_nxs: np.ndarray, z_edges_nxs: np.ndarray, wha
         name = f"Band of the 1D losses ({band_description(args)})"
         counts = np.sum(hist_nxs[in_band])
     n_band = int(np.sum(in_band))
-    print(f"{name}: {n_band} unmasked {what} in {int(np.sum(np.any(in_band, axis=1)))} Qy bins, {counts:.0f} counts")
+    logger.info(f"{name}: {n_band} unmasked {what} in {int(np.sum(np.any(in_band, axis=1)))} Qy bins, {counts:.0f} counts")
     if n_band == 0 and not args.mask_view:
         if getattr(args, 'fit_objective', '2d') == '1d':
             raise ValueError(f"The band of the 1D profile ({band_description(args)}) has no unmasked pixel: nothing is "
                              "left to compare with --fit_objective 1d.")
-        print(f"WARNING: the band of the 1D profile ({band_description(args)}) has no unmasked pixel; the 1D losses are "
-              "not defined (NaN).")
+        logger.warning(f"WARNING: the band of the 1D profile ({band_description(args)}) has no unmasked pixel; the 1D losses are "
+                       "not defined (NaN).")
 
 
 
@@ -217,7 +220,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
     detector_shape = (instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus)
 
     nxs_paths = args.nxs if isinstance(args.nxs, list) else [args.nxs]
-    print(f"Loading experimental TOF data from {len(nxs_paths)} file(s):")
+    logger.info(f"Loading experimental TOF data from {len(nxs_paths)} file(s):")
     counts, tof_edges = None, None
     for path in nxs_paths:
         nxs_format = get_nxs_format(path, getattr(args, 'nxs_format', 'auto'))
@@ -235,13 +238,13 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
         else:
             counts += data['counts']
         distance = data['rear_detector_distance']
-        print(f"  {path}: '{data['title']}', {data['counts'].sum():.0f} counts on the detector, "
-              f"{len(tof_edges) - 1} TOF bins {tof_edges[0] * 1e3:.4g}-{tof_edges[-1] * 1e3:.4g} ms"
-              + (f", duration {data['duration']:.0f} s" if data['duration'] is not None else '')
-              + (f", sample-detector distance {distance:.4f} m" if distance is not None else ''))
+        logger.info(f"  {path}: '{data['title']}', {data['counts'].sum():.0f} counts on the detector, "
+                    f"{len(tof_edges) - 1} TOF bins {tof_edges[0] * 1e3:.4g}-{tof_edges[-1] * 1e3:.4g} ms"
+                    + (f", duration {data['duration']:.0f} s" if data['duration'] is not None else '')
+                    + (f", sample-detector distance {distance:.4f} m" if distance is not None else ''))
         if distance is not None and abs(distance - instrument.sample_detector_distance) > 0.002:
-            print(f"WARNING: the sample-detector distance of {path} ({distance:.4f} m) differs from that of the "
-                  f"instrument ({instrument.sample_detector_distance:.4f} m, --instrument_sample_detector_distance).")
+            logger.warning(f"WARNING: the sample-detector distance of {path} ({distance:.4f} m) differs from that of the "
+                           f"instrument ({instrument.sample_detector_distance:.4f} m, --instrument_sample_detector_distance).")
     warn_if_duration_mismatch(nxs_paths, measurement_time(args), label=f"{len(nxs_paths)} --nxs file(s)")
 
     source_sample_distance = instrument.nominal_source_sample_distance
@@ -251,23 +254,23 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
         instrument, tof_edges, args.wavelength_slice, source_sample_distance, exit_angle_band=mask_band,
         q_edges=(q_bin_edges(getattr(args, 'qy_bins', None)), q_bin_edges(getattr(args, 'qz_bins', None))))
     for wavelength_slice in slices:
-        print(f"Wavelength slice {wavelength_slice.label}: Q grid Qy {len(wavelength_slice.y_edges) - 1} bins "
-              f"{wavelength_slice.y_edges[0]:.5g} to {wavelength_slice.y_edges[-1]:.5g}, Qz {len(wavelength_slice.z_edges) - 1} "
-              f"bins {wavelength_slice.z_edges[0]:.5g} to {wavelength_slice.z_edges[-1]:.5g} 1/nm "
-              f"({'--qy_bins/--qz_bins' if getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None) else 'uniform, one pixel wide at the slice centre, covering the slice'})")
+        logger.info(f"Wavelength slice {wavelength_slice.label}: Q grid Qy {len(wavelength_slice.y_edges) - 1} bins "
+                    f"{wavelength_slice.y_edges[0]:.5g} to {wavelength_slice.y_edges[-1]:.5g}, Qz {len(wavelength_slice.z_edges) - 1} "
+                    f"bins {wavelength_slice.z_edges[0]:.5g} to {wavelength_slice.z_edges[-1]:.5g} 1/nm "
+                    f"({'--qy_bins/--qz_bins' if getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None) else 'uniform, one pixel wide at the slice centre, covering the slice'})")
     args.tof_bin_edges = tof_edges[first_bin:last_bin + 1]
     measured = counts.reshape(-1, counts.shape[-1])[:, first_bin:last_bin].astype(np.float64)
-    print(f"Wavelength of the TOF bins: lambda = h t / (m (L1 + L2)), L1 = {source_sample_distance:g} m, L2 = sample-pixel "
-          f"distance; TOF bins {first_bin}-{last_bin - 1} ({args.tof_bin_edges[0] * 1e3:.4g}-{args.tof_bin_edges[-1] * 1e3:.4g} ms) "
-          f"are simulated")
+    logger.info(f"Wavelength of the TOF bins: lambda = h t / (m (L1 + L2)), L1 = {source_sample_distance:g} m, L2 = sample-pixel "
+                f"distance; TOF bins {first_bin}-{last_bin - 1} ({args.tof_bin_edges[0] * 1e3:.4g}-{args.tof_bin_edges[-1] * 1e3:.4g} ms) "
+                f"are simulated")
     args.tof_intensity_factors = None
     if getattr(args, 'intensity_factor_spectrum', None):
         spectrum = read_intensity_factor_spectrum(args.intensity_factor_spectrum)
         args.tof_intensity_factors = intensity_factors_of_tof_bins(
             spectrum, tof_bin_wavelengths(instrument, args.tof_bin_edges, source_sample_distance), args.wavelength_slice)
-        print(f"Intensity factor spectrum {args.intensity_factor_spectrum}: {len(spectrum[0])} points, "
-              f"{spectrum[0][0]:g}-{spectrum[0][-1]:g} AA; the factor at the centre of the slices: "
-              + ", ".join(f"{np.interp(0.5 * (a + b), *spectrum):.4g}" for a, b in args.wavelength_slice))
+        logger.info(f"Intensity factor spectrum {args.intensity_factor_spectrum}: {len(spectrum[0])} points, "
+                    f"{spectrum[0][0]:g}-{spectrum[0][-1]:g} AA; the factor at the centre of the slices: "
+                    + ", ".join(f"{np.interp(0.5 * (a + b), *spectrum):.4g}" for a, b in args.wavelength_slice))
     profile_band = getattr(args, 'band_exit_angle', None)
     all_pixels = np.ones(instrument.detector.pixels_x_nexus * instrument.detector.pixels_y_nexus, dtype=bool)
 
@@ -275,8 +278,8 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
     for wavelength_slice in slices:
         centre = 0.5 * (wavelength_slice.lambda_min + wavelength_slice.lambda_max)
         if mask_band is not None:
-            print(f"Wavelength slice {wavelength_slice.label}: {int(np.sum(wavelength_slice.pixel_selection))} pixels have "
-                  f"their exit angle in --mask_exit_angle_band {mask_band[0]:g} {mask_band[1]:g} at {centre:g} AA")
+            logger.info(f"Wavelength slice {wavelength_slice.label}: {int(np.sum(wavelength_slice.pixel_selection))} pixels have "
+                        f"their exit angle in --mask_exit_angle_band {mask_band[0]:g} {mask_band[1]:g} at {centre:g} AA")
         hist_raw = wavelength_slice.to_q(measured, pixels=all_pixels)  # every pixel, for the mask view
         hist_error_raw = np.sqrt(hist_raw)
         mask = get_mask(
@@ -296,9 +299,9 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
         wavelength_slice.hist_nxs_error = apply_mask(np.sqrt(hist), mask, 0.0)
         wavelength_slice.mask = mask
         n_unmasked = int(np.sum(mask))
-        print(f"Wavelength slice {wavelength_slice.label}: {wavelength_slice.n_tof_bins} TOF bins, {np.sum(hist_raw):.0f} counts in "
-              f"its Q grid ({np.sum(wavelength_slice.coverage)} Q bins with counts of the detector, {n_unmasked} unmasked, "
-              f"{np.nansum(wavelength_slice.hist_nxs):.0f} counts in them)")
+        logger.info(f"Wavelength slice {wavelength_slice.label}: {wavelength_slice.n_tof_bins} TOF bins, {np.sum(hist_raw):.0f} counts in "
+                    f"its Q grid ({np.sum(wavelength_slice.coverage)} Q bins with counts of the detector, {n_unmasked} unmasked, "
+                    f"{np.nansum(wavelength_slice.hist_nxs):.0f} counts in them)")
         if n_unmasked == 0 and not args.mask_view:
             raise ValueError(f"The mask excludes every Q bin of the wavelength slice {wavelength_slice.label}; nothing is left to compare.")
         if profile_band is not None:
@@ -354,13 +357,13 @@ def load_and_precondition_particles(args: Any) -> Tuple[Any, str, Any]:
         from .tof_slices import particles_reaching_slices
         instrument = build_instrument(args, particle_type)
         reaching = particles_reaching_slices(particles, instrument, slices, instrument.nominal_source_sample_distance)
-        print(f"{int(np.sum(reaching))} of the {len(particles)} preconditioned particles can be detected in the wavelength slice(s) "
-              f"and are simulated.")
+        logger.info(f"{int(np.sum(reaching))} of the {len(particles)} preconditioned particles can be detected in the wavelength slice(s) "
+                    f"and are simulated.")
         particles = particles[reaching]
     if len(particles) == 0:
         raise ValueError("No incident particles are left to simulate (none hit the sample, or none can reach the wavelength slices). "
                          "Check --alpha, the sample size and --sample_orientation, or use --allow_sample_miss.")
-    print(f"Loaded and preconditioned {len(particles)} particles.")
+    logger.info(f"Loaded and preconditioned {len(particles)} particles.")
     return particles, particle_type, mcpl_metadata
 
 
@@ -377,10 +380,10 @@ def _set_simulated_angle_range(args: Any, particles: np.ndarray, particle_type: 
     region = getattr(args, 'mask_angle_range', None) or args.angle_range
     factor = getattr(args, 'simulate_mask_angle_range_factor', 'auto')
     union, (size_h, size_v) = angle_window_extent(args, particles, instrument, region)
-    print(f"Outgoing-angle window of each neutron (the directions that can reach the mask angle range, "
-          f"+-{angle_window_margin(instrument):.4f} for the resolution): {size_h:.4f} x {size_v:.4f} deg; "
-          f"their union: horiz=[{union[0]:.4f}, {union[1]:.4f}], vert=[{union[2]:.4f}, {union[3]:.4f}] "
-          f"({union[1] - union[0]:.4f} x {union[3] - union[2]:.4f} deg)")
+    logger.info(f"Outgoing-angle window of each neutron (the directions that can reach the mask angle range, "
+                f"+-{angle_window_margin(instrument):.4f} for the resolution): {size_h:.4f} x {size_v:.4f} deg; "
+                f"their union: horiz=[{union[0]:.4f}, {union[1]:.4f}], vert=[{union[2]:.4f}, {union[3]:.4f}] "
+                f"({union[1] - union[0]:.4f} x {union[3] - union[2]:.4f} deg)")
     if factor == 'auto':
         args.angle_range = union
         return
@@ -388,6 +391,6 @@ def _set_simulated_angle_range(args: Any, particles: np.ndarray, particle_type: 
     short = [f"{name} {used:.4f} (union {needed:.4f})" for i, (name, used, needed) in enumerate(zip(names, args.angle_range, union))
              if (used > needed + 1e-9 if i % 2 == 0 else used < needed - 1e-9)]
     if short:
-        print(f"WARNING: the simulated angle range of --simulate_mask_angle_range_factor {factor} does not contain the "
-              f"union of the per-neutron windows: {'; '.join(short)} [deg]. Rays reaching the edge of the unmasked "
-              f"region are missing ('auto' simulates the window of each neutron).")
+        logger.warning(f"WARNING: the simulated angle range of --simulate_mask_angle_range_factor {factor} does not contain the "
+                       f"union of the per-neutron windows: {'; '.join(short)} [deg]. Rays reaching the edge of the unmasked "
+                       f"region are missing ('auto' simulates the window of each neutron).")

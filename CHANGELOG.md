@@ -242,6 +242,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- Messages go through Python's `logging` instead of `print` (module `logs`): ordinary messages are unchanged,
+  warnings start with `WARNING:`, `-v`/`--verbose` shows debug messages (`DEBUG:`), lines of worker processes start
+  with `[host:pid]`. As a library the package logs only after the program configures logging.
 - `fit_summary.csv` / `scan_summary.csv` hold only the rows of the evaluations; the readable results table (sorted
   evaluations, fit results, runtimes) is written to `fit_summary.txt` / `scan_summary.txt`.
 - `mg_fit` is split into the modules `fit_loss`, `fit_summary`, `fit_plots`, `fit_data`, `fit_eval` and

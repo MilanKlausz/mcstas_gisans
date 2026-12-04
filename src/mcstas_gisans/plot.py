@@ -4,6 +4,7 @@
 Main plotting script to create 2D/1D Q plots from simulation results
 """
 
+import logging
 import os
 import sys
 import numpy as np
@@ -14,6 +15,9 @@ from .plotting_utils import plot_q_1d, log_plot_2d, extract_range_to_1d, show_or
 from .experiment_time import upscale_simple
 from .exposure import equivalent_experiment_time, has_exposure
 from .input_output import load_scipp_file
+
+logger = logging.getLogger(__name__)
+
 
 def get_plot_ranges(datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], 
                     y_plot_range: Optional[List[float]], 
@@ -121,7 +125,7 @@ def _cli_or_metadata(args: Any, name: str, metadata: Dict[str, Any], label: str)
     stored = metadata.get(name)
     if cli_value is not None:
         if stored is not None and not _same(cli_value, stored):
-            print(f"WARNING: --{name} {cli_value} overrides the value stored in {label} ({stored}).")
+            logger.warning(f"WARNING: --{name} {cli_value} overrides the value stored in {label} ({stored}).")
         return cli_value
     return stored if stored is not None else PLOT_DEFAULTS[name]
 
@@ -189,7 +193,7 @@ def _tof_events_to_q_histogram(args: Any, instrument: Any, scipp_da: Any, y_edge
         if getattr(args, name, None):
             edges[axis] = (q_bin_edges(getattr(args, name)), f"--{name}")
     for (values, origin), axis in zip(edges, ('Qy', 'Qz')):
-        print(f"TOF {axis} bins: {len(values) - 1} from {values[0]:.5g} to {values[-1]:.5g} 1/nm ({origin})")
+        logger.info(f"TOF {axis} bins: {len(values) - 1} from {values[0]:.5g} to {values[-1]:.5g} 1/nm ({origin})")
     scipp_binned = scipp_da.bin(
         Qy=sc.array(dims=['Qy'], values=edges[0][0] / 10, unit='1/angstrom'),
         Qz=sc.array(dims=['Qz'], values=edges[1][0] / 10, unit='1/angstrom')
@@ -262,8 +266,7 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
         warn_if_duration_mismatch([nxs_filename], getattr(args, 'experiment_time', None), label=nxs_filename)
         if not datasets:
             nxs_sum = np.sum(hist)  # --normalise_to_nxs uses the first NeXus file
-        if args.verbose:
-            print(f"{nxs_filename} sum: {np.sum(hist)}")
+        logger.debug(f"{nxs_filename} sum: {np.sum(hist)}")
         datasets.append((hist, hist_error, y_edges, z_edges, nxs_label))
     return datasets, nxs_sum
 
@@ -329,14 +332,13 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
             hist, hist_error = upscale_simple(hist, hist_error, experiment_time, args.background)
 
         hist_sum = np.sum(hist)
-        if args.verbose:
-            print(f"{filename} sum: {hist_sum}")
+        logger.debug(f"{filename} sum: {hist_sum}")
         datasets.append((hist, hist_error, y_edges, z_edges, label))
 
         if args.csv:
             csv_filename = f"{filename.rsplit('.', 1)[0]}.csv"
             np.savetxt(csv_filename, hist, delimiter=',')
-            print(f"Created {csv_filename}")
+            logger.info(f"Created {csv_filename}")
     return datasets, reference
 
 
@@ -415,7 +417,7 @@ def save_reduced(path: str, datasets: List[Tuple[np.ndarray, np.ndarray, np.ndar
     """mg_plot --save_reduced: write reduced_datagroup as scipp HDF5 (load with scipp.io.load_hdf5)."""
     import scipp as sc
     sc.io.save_hdf5(reduced_datagroup(datasets, args), path)
-    print(f"Created {path} (reduced Q maps, scipp HDF5)")
+    logger.info(f"Created {path} (reduced Q maps, scipp HDF5)")
 
 
 def get_joint_samples(args: Any) -> List[Dict[str, Any]]:
@@ -660,17 +662,17 @@ def print_file_info(filename: str) -> None:
         dg = load_tof_events(filename)
     else:
         dg = load_scipp_file(filename)
-    print(f"=== {filename}")
+    logger.info(f"=== {filename}")
     data = dg['data']
     if data.bins is not None:
-        print(f"data: TOF events, {int(data.bins.size().sum().value)} events in {data.sizes}, sum of weights "
-              f"{float(data.bins.sum().sum().value):.6g}")
+        logger.info(f"data: TOF events, {int(data.bins.size().sum().value)} events in {data.sizes}, sum of weights "
+                    f"{float(data.bins.sum().sum().value):.6g}")
     else:
-        print(f"data: detector image {data.sizes}, sum {float(data.sum().value):.6g}")
+        logger.info(f"data: detector image {data.sizes}, sum {float(data.sum().value):.6g}")
     for group in ('instrument', 'sample', 'mcpl', 'provenance'):
         if group not in dg:
             continue
-        print(f"[{group}]")
+        logger.info(f"[{group}]")
         for key, value in dg[group].items():
             text = value.value if isinstance(value, sc.Variable) and value.ndim == 0 else value
             text = text.decode() if isinstance(text, bytes) else str(text)
@@ -678,7 +680,7 @@ def print_file_info(filename: str) -> None:
                 lines = text.splitlines()
                 text = f"({len(lines)} lines) " + ' | '.join(lines[:3])
             unit = f" {value.unit}" if isinstance(value, sc.Variable) and value.unit not in (None, sc.units.dimensionless) else ''
-            print(f"  {key}: {text}{unit}")
+            logger.info(f"  {key}: {text}{unit}")
 
 
 def main() -> None:
@@ -688,8 +690,11 @@ def main() -> None:
     Parses arguments, loads datasets, and routes to appropriate plotting logic.
     """
     from .plot_cli import create_argparser, parse_args
+    from .logs import setup_logging
+    setup_logging()
     parser = create_argparser()
     args = parse_args(parser)
+    setup_logging(args.verbose)
 
     if getattr(args, 'info', False):
         for filename in args.filename or []:
@@ -813,7 +818,7 @@ def main() -> None:
             elif args.png:
                 filename = f"{args.savename}.png"
             plt.savefig(filename, dpi=300)
-            print(f"Created {filename}")
+            logger.info(f"Created {filename}")
 
 if __name__ == '__main__':
     main()

@@ -2,8 +2,12 @@
 Detector masking utilities and visualization
 """
 
+import logging
 import numpy as np
 from typing import Optional, Tuple, List, Union
+
+logger = logging.getLogger(__name__)
+
 
 def get_mask(y_edges: np.ndarray, 
              z_edges: np.ndarray, 
@@ -274,4 +278,4 @@ def save_view_masks_plot(hist_raw: np.ndarray,
     plt.tight_layout()
     plt.savefig(savename, dpi=300)
     plt.close(fig)
-    print(f"Created masks view plot: {savename}")
+    logger.info(f"Created masks view plot: {savename}")

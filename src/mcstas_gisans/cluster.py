@@ -22,6 +22,7 @@ If a worker node fails, its unfinished chunks are given to the other nodes (the 
 Time-of-flight event output (mg_run for a TOF instrument): every process writes its event chunks into the event
 directory of the run next to the output file, so the output (--savename) must be on a filesystem shared by all nodes.
 """
+import logging
 import json
 import os
 import pickle
@@ -36,6 +37,11 @@ import traceback
 from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
 from multiprocessing.connection import AuthenticationError, Client, Listener
 from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from .logs import setup_logging, setup_worker_logging
+
+logger = logging.getLogger(__name__)
+
 
 _COORDINATOR = None
 
@@ -110,8 +116,8 @@ class ChunkProgress:
             self._next_step = step + 1
             if elapsed > self.min_seconds:
                 eta = elapsed * (self.total - self.done) / self.done
-                print(f"{self.label} done: {self.done}/{self.total} ({100 * self.done / self.total:.0f}%), elapsed {elapsed:.0f} s, "
-                      f"ETA {eta:.0f} s", flush=True)
+                logger.info(f"{self.label} done: {self.done}/{self.total} ({100 * self.done / self.total:.0f}%), elapsed {elapsed:.0f} s, "
+                            f"ETA {eta:.0f} s")
 
 
 _SHARED_CACHE: Dict[str, Any] = {}
@@ -169,18 +175,20 @@ class Coordinator:
         host = os.environ.get('MCSTAS_GISANS_CLUSTER_HOST') or socket.gethostname()
         _write_address_file(address_file, {'host': host, 'port': self.listener.address[1], 'authkey': self.authkey.hex(),
                                            'pid': os.getpid(), 'created': time.time()})
-        print(f"Cluster: coordinator on {host}:{self.listener.address[1]}, waiting for {n_nodes - 1} worker node(s) "
-              f"(address file {address_file})", flush=True)
+        logger.info(f"Cluster: coordinator on {host}:{self.listener.address[1]}, waiting for {n_nodes - 1} worker node(s) "
+                    f"(address file {address_file})")
         self.nodes: List[_Node] = []
         if local_processes > 0:
             self.nodes.append(_Node(f"{host} (coordinator)", local_processes))
-        self._local_pool = ProcessPoolExecutor(max_workers=local_processes) if local_processes > 0 else None
+        self._local_pool = (ProcessPoolExecutor(max_workers=local_processes, initializer=setup_worker_logging,
+                                                initargs=(logger.getEffectiveLevel() <= logging.DEBUG,))
+                            if local_processes > 0 else None)
         self._lock = threading.Lock()
         self.chunks_per_process = 4
         self._accept(n_nodes - 1, timeout)
         total = sum(n.processes for n in self.nodes)
-        print(f"Cluster: {len(self.nodes)} node(s) with {total} processes: " +
-              ", ".join(f"{n.name} {n.processes}" for n in self.nodes), flush=True)
+        logger.info(f"Cluster: {len(self.nodes)} node(s) with {total} processes: " +
+                    ", ".join(f"{n.name} {n.processes}" for n in self.nodes))
     def _accept(self, n_workers: int, timeout: float) -> None:
         accepted: List[Any] = []
         error: List[BaseException] = []
@@ -191,7 +199,7 @@ class Coordinator:
                     conn = self.listener.accept()
                     hello = conn.recv()
                     accepted.append((conn, hello))
-                    print(f"Cluster: worker {hello['host']} connected ({hello['processes']} processes)", flush=True)
+                    logger.info(f"Cluster: worker {hello['host']} connected ({hello['processes']} processes)")
             except BaseException as err:  # listener closed after the timeout
                 error.append(err)
         thread = threading.Thread(target=accept_all, daemon=True)
@@ -304,8 +312,8 @@ class Coordinator:
                         fail(f"task {i} on {node.name}:\n{value}")
             except (EOFError, OSError, BrokenPipeError) as err:
                 node.alive = False
-                print(f"Cluster: lost worker {node.name} ({err!r}); its {len(in_flight)} unfinished chunk(s) go to the "
-                      f"other nodes", flush=True)
+                logger.info(f"Cluster: lost worker {node.name} ({err!r}); its {len(in_flight)} unfinished chunk(s) go to the "
+                            f"other nodes")
                 for i in in_flight:
                     pending.put(i)
             except BaseException:
@@ -334,13 +342,13 @@ class Coordinator:
         if missing:
             if not any(n.alive for n in self.nodes) or len(missing) == len(tasks):
                 raise RuntimeError(f"Cluster: {len(missing)} chunk(s) could not be processed (no working node left)")
-            print(f"Cluster: {len(missing)} chunk(s) left after a node failure, processed again", flush=True)
+            logger.info(f"Cluster: {len(missing)} chunk(s) left after a node failure, processed again")
             retry = None if on_result is None else (lambda j, value: on_result(missing[j], value))
             for i, value in zip(missing, self.map(func, [tasks[i] for i in missing], shared, shared_index, on_result=retry)):
                 results[i] = value
-        print(f"Cluster: {len(tasks)} chunks in {time.time() - t0:.1f} s" +
-              (f", shared {len(payload) / 1e6:.2f} MB" if payload is not None else "") + " (" +
-              ", ".join(f"{n.name.split('.')[0]} {n.done}" for n in self.nodes if n.alive) + ")", flush=True)
+        logger.info(f"Cluster: {len(tasks)} chunks in {time.time() - t0:.1f} s" +
+                    (f", shared {len(payload) / 1e6:.2f} MB" if payload is not None else "") + " (" +
+                    ", ".join(f"{n.name.split('.')[0]} {n.done}" for n in self.nodes if n.alive) + ")")
         return [results[i] for i in range(len(tasks))]
 
     def close(self) -> None:
@@ -449,8 +457,8 @@ def _connect_to_coordinator(address_file: str, wait_timeout: float):
                                    f"(last problem: {err!r})")
             if isinstance(err, (ConnectionError, AuthenticationError)) and reported != str(info):
                 reported = str(info)
-                print(f"mg_cluster_worker: the coordinator in {address_file} ({info.get('host')}:{info.get('port')}) is not "
-                      f"reachable ({type(err).__name__}); waiting for a new address (a file left by an earlier run?)", flush=True)
+                logger.info(f"mg_cluster_worker: the coordinator in {address_file} ({info.get('host')}:{info.get('port')}) is not "
+                            f"reachable ({type(err).__name__}); waiting for a new address (a file left by an earlier run?)")
             time.sleep(0.5)
 
 
@@ -460,9 +468,10 @@ def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -
     t0 = time.time()
     conn, info = _connect_to_coordinator(address_file, wait_timeout)
     conn.send({'host': socket.gethostname(), 'processes': processes, 'version': code_version()})
-    print(f"mg_cluster_worker on {socket.gethostname()}: connected to {info['host']}:{info['port']} with {processes} "
-          f"processes", flush=True)
-    pool = ProcessPoolExecutor(max_workers=processes)
+    logger.info(f"mg_cluster_worker on {socket.gethostname()}: connected to {info['host']}:{info['port']} with {processes} "
+                f"processes")
+    pool = ProcessPoolExecutor(max_workers=processes, initializer=setup_worker_logging,
+                               initargs=(logger.getEffectiveLevel() <= logging.DEBUG,))
     send_lock = threading.Lock()
     funcs: Dict[str, Callable] = {}
     n_done = 0
@@ -521,7 +530,7 @@ def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -
             conn.close()
         except OSError:
             pass
-    print(f"mg_cluster_worker on {socket.gethostname()}: finished ({n_done} chunks in {time.time() - t0:.0f} s)", flush=True)
+    logger.info(f"mg_cluster_worker on {socket.gethostname()}: finished ({n_done} chunks in {time.time() - t0:.0f} s)")
 
 
 def worker_main() -> None:
@@ -536,6 +545,7 @@ def worker_main() -> None:
                         help='Number of processes on this node (default: number of CPU cores - 1).')
     parser.add_argument('--wait_timeout', type=float, default=600.0, help='Seconds to wait for the address file.')
     args = parser.parse_args()
+    setup_logging(label=socket.gethostname().split('.')[0])
     run_worker(args.address_file, args.processes or default_process_count(), args.wait_timeout)
 
 

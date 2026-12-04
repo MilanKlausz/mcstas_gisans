@@ -1,10 +1,13 @@
 """
 Figures of mg_fit: the comparison of the measured and the simulated data of an evaluation (single and joint fits) and the GIF of the fit evolution. (Split from fit.py, review D-01.)
 """
+import logging
 import numpy as np
 import os
 from typing import Any, Dict, List, Optional
 from .fit_loss import band_description
+
+logger = logging.getLogger(__name__)
 
 
 def profile_plot_data(counts: np.ndarray, expected: np.ndarray, mc_error: np.ndarray, args: Any) -> Dict[str, Any]:
@@ -176,7 +179,7 @@ def save_comparison_plot(
     plt.tight_layout()
     plt.savefig(savename, dpi=300)
     plt.close(fig)
-    print(f"Created comparison plot: {savename}")
+    logger.info(f"Created comparison plot: {savename}")
 
 
 
@@ -278,7 +281,7 @@ def save_joint_comparison_plot(
     fig = joint_comparison_figure(samples, q_min, q_max, y_plot_range, z_plot_range, split_view=split_view)
     fig.savefig(savename, dpi=300)
     plt.close(fig)
-    print(f"Created joint comparison plot: {savename}")
+    logger.info(f"Created joint comparison plot: {savename}")
 
 
 
@@ -319,7 +322,7 @@ def create_fit_evolution_gif(
         png_files = [f for f in glob.glob(pattern) if "_joint_" not in os.path.basename(f) and "_slice" not in os.path.basename(f)]
 
     if not png_files:
-        print("No fit evaluation PNG figures found to create GIF.")
+        logger.info("No fit evaluation PNG figures found to create GIF.")
         return
 
     def get_eval_index(filepath):
@@ -341,4 +344,4 @@ def create_fit_evolution_gif(
         duration=duration,
         loop=0
     )
-    print(f"Created animated fit evolution GIF: {gif_path}")
+    logger.info(f"Created animated fit evolution GIF: {gif_path}")

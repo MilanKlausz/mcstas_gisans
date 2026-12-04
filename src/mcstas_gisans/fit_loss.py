@@ -1,8 +1,11 @@
 """
 Loss functions of mg_fit: the Poisson deviance with the Monte Carlo variance of the simulation, the other losses, the fitted flat background, the Qz band of the 1D profile, the combination of the metrics of wavelength slices, and the warning about a large Monte Carlo uncertainty. (Split from fit.py, review D-01.)
 """
+import logging
 import numpy as np
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 LOSS_FUNCTIONS = ('poisson_deviance', 'reduced_chi2', 'log_residual')
@@ -372,9 +375,9 @@ def _warn_if_mc_uncertainty_large(metrics: Dict[str, float], args: Any) -> None:
     if np.isfinite(discount):
         loss_str = (f" Including it lowers the {loss_function}{suffix} from {metrics[f'{loss_function}_without_mc{suffix}']:.4g} "
                     f"to {metrics[loss_function + suffix]:.4g} ({discount:.0%} lower).")
-    print(f"WARNING: the Monte Carlo variance of the simulation exceeds the expected counting (Poisson) variance "
-          f"in {fraction:.1%} of the unmasked pixels (95th percentile of their ratio: {ratio:.2f}).{loss_str} "
-          f"The loss accounts for it, but the comparison is limited by the simulation statistics there and a "
-          f"misfit of the model is penalised less; consider more simulated statistics (more --outgoing_directions, "
-          f"especially along the direction in which the pattern is steep, or more incident neutrons). Loss values "
-          f"from different outgoing-direction grids or MCPL files are not directly comparable.")
+    logger.warning(f"WARNING: the Monte Carlo variance of the simulation exceeds the expected counting (Poisson) variance "
+                   f"in {fraction:.1%} of the unmasked pixels (95th percentile of their ratio: {ratio:.2f}).{loss_str} "
+                   f"The loss accounts for it, but the comparison is limited by the simulation statistics there and a "
+                   f"misfit of the model is penalised less; consider more simulated statistics (more --outgoing_directions, "
+                   f"especially along the direction in which the pattern is steep, or more incident neutrons). Loss values "
+                   f"from different outgoing-direction grids or MCPL files are not directly comparable.")

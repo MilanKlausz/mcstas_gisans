@@ -5,12 +5,16 @@ This module provides helper functions to calculate appropriate Time-of-Flight (T
 cuts based on the requested neutron wavelength range and the source-to-detector distance.
 """
 
+import logging
 import sys
 from pathlib import Path
 from typing import Any, List
 
 from .instrument_defaults import get_instrument_parameters
 from .input_output import print_tof_limits
+
+logger = logging.getLogger(__name__)
+
 
 def get_tof_filtering_limits(args: Any) -> List[float]:
     """
@@ -68,8 +72,8 @@ def get_tof_filtering_limits(args: Any) -> List[float]:
             from .tof_slices import mcpl_tof_limits, MCPL_TOF_RELATIVE_MARGIN
             source_sample_distance = Instrument(inst_params, args.alpha, None, args.sample_orientation, getattr(args, 'wfm', False)).nominal_source_sample_distance
             tof_limits = mcpl_tof_limits(wavelength_slices, source_sample_distance)
-            print(f"MCPL TOF limits of the wavelength slice(s) (over {source_sample_distance:g} m, "
-                  f"widened by {MCPL_TOF_RELATIVE_MARGIN:.0%}): {tof_limits[0]:.3f} - {tof_limits[1]:.3f} [millisecond]")
+            logger.info(f"MCPL TOF limits of the wavelength slice(s) (over {source_sample_distance:g} m, "
+                        f"widened by {MCPL_TOF_RELATIVE_MARGIN:.0%}): {tof_limits[0]:.3f} - {tof_limits[1]:.3f} [millisecond]")
         else:
             # Derive limits from 1D TOF spectrum fit
             figure_output = f"{args.savename}_tof_filtering.{args.tof_filtering_figure}" if args.tof_filtering_figure in ['png', 'pdf'] else args.tof_filtering_figure
