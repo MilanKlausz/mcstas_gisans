@@ -582,6 +582,9 @@ In ``--output_dir`` (default ``scan_results``):
   fitted background, sorted by the selected loss. In fits it is written after
   every evaluation (in the order made; sorted at the end) and has a ``phase``
   column (``de``, ``polish``, or the local optimiser).
+- ``fit_summary.txt`` / ``scan_summary.txt`` (at the end): the readable table of
+  the sorted evaluations with the results (best parameters, fitted background)
+  and the runtimes, as printed.
 - Fits: ``fit_state.json`` (settings, status ``running``, ``interrupted``,
   ``failed`` or ``finished``, one entry per run of the fit with host, slurm job
   and the numbers of retraced and new evaluations, and the result) and
