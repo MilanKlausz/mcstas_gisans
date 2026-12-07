@@ -22,7 +22,8 @@ def test_save_simulation_results_metadata():
         inst.detector = MagicMock()
         inst.detector.direct_beam_centre_offset_x_nexus = 0.05
         inst.detector.direct_beam_centre_offset_y_nexus = -0.02
-        inst.detector.sample_orientation = "vertical"
+        inst.detector.sample_orientation = 0
+        inst.detector.sample_normal = np.array([-1.0, 0.0, 0.0])
         inst.detector.pixels_x_nexus = 2
         inst.detector.pixels_y_nexus = 2
         inst.detector.get_pixel_positions.return_value = np.zeros((4, 3))
@@ -92,7 +93,8 @@ def test_save_simulation_results_metadata():
         assert inst_meta['detector_centre_offset_y'].value == -0.02
         assert np.isclose(inst_meta['alpha_inc_deg'].value, 0.5)
         assert inst_meta['beam_angle'].value == 1.2
-        assert inst_meta['sample_orientation'].value == "vertical"
+        assert inst_meta["sample_orientation"].value == 0
+        assert list(inst_meta["sample_normal"].value) == [-1.0, 0.0, 0.0]
         assert np.array_equal(inst_meta['source_position'].value, [0, 0, -15.0])
         assert inst_meta['wavelength_selected'].value == 6.0
         
@@ -158,7 +160,8 @@ def test_save_simulation_results_tof_metadata_and_variance():
         inst.detector = MagicMock()
         inst.detector.direct_beam_centre_offset_x_nexus = 0.0
         inst.detector.direct_beam_centre_offset_y_nexus = 0.0
-        inst.detector.sample_orientation = "horizontal"
+        inst.detector.sample_orientation = 1
+        inst.detector.sample_normal = np.array([0.0, 1.0, 0.0])
         inst.detector.pixels_x_nexus = 1
         inst.detector.pixels_y_nexus = 2
         pixel_positions = np.array([[0.0, 0.0, 5.0], [0.0, 0.1, 5.0]])

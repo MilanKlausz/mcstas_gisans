@@ -4,6 +4,7 @@ The measured data of mg_fit and the incident particles: the exposure (--proton_c
 import logging
 import numpy as np
 from typing import Any, Optional, Sequence, Tuple
+from .coordinates import sample_normal_of
 from .exposure import equivalent_experiment_time
 from .fit_loss import band_description, has_qz_band, qz_band_indices
 from .input_output import get_particles
@@ -55,7 +56,7 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     from .instrument import Instrument
     from .instrument_defaults import get_instrument_parameters
     instr_params = get_instrument_parameters(args)
-    instrument = Instrument(instr_params, args.alpha, wavelength_val, args.sample_orientation, args.wfm, args.no_gravity)
+    instrument = Instrument(instr_params, args.alpha, wavelength_val, sample_normal_of(args), args.wfm, args.no_gravity)
 
     nxs_paths = args.nxs if isinstance(args.nxs, list) else [args.nxs]
     nxs_data_path = getattr(args, 'nxs_data_path', None)
@@ -216,7 +217,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
                              tof_bin_wavelengths)
 
     instr_params = get_instrument_parameters(args)
-    instrument = Instrument(instr_params, args.alpha, None, args.sample_orientation, args.wfm, args.no_gravity)
+    instrument = Instrument(instr_params, args.alpha, None, sample_normal_of(args), args.wfm, args.no_gravity)
     detector_shape = (instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus)
 
     nxs_paths = args.nxs if isinstance(args.nxs, list) else [args.nxs]

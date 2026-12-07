@@ -43,7 +43,9 @@ A ``sc.DataGroup`` containing all relevant scalar metadata describing the physic
 * ``detector_centre_offset_x`` / ``detector_centre_offset_y`` (scalar, meters): The detector centre position relative to the undeflected beam axis through the sample (NeXus frame).
 * ``alpha_inc_deg`` (scalar, degrees): The incident angle of the beam.
 * ``beam_angle`` (scalar, degrees): The beam angle used for the simulation (``--instrument_beam_angle`` or the instrument default, otherwise 0): the angle of the incident beam above the nominal beam axis, towards the sample surface normal.
-* ``sample_orientation`` / ``sample_position`` / ``source_position``: Geometric alignment constants.
+* ``sample_normal`` (vector): the surface normal of the uninclined sample in the NeXus frame (``--sample_normal``, or the vector of the ``--sample_orientation`` code).
+* ``sample_orientation`` (scalar int): the shorthand code of ``sample_normal`` (0, 1, 2); absent for other directions. Files of release 2.x have only this.
+* ``sample_position`` / ``source_position``: Geometric alignment constants.
 * ``parameters_json`` (scalar string): The complete, resolved instrument parameter dictionary used for the simulation (defaults plus command line overrides, including the detector size/pixels/resolution/offset and the beam angle actually used), as JSON. ``mg_plot`` rebuilds the instrument from it.
 * ``no_gravity`` / ``wfm`` (scalar bool): Whether the simulation ignored gravity, and whether Wavelength Frame Multiplication mode was used.
 * ``wavelength_selected`` (scalar, Angstroms): the selected wavelength (present **only** for non-TOF instruments; for TOF instruments the wavelength of each event is calculated from its TOF and the flight path).

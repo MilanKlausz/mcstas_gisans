@@ -13,6 +13,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `--sample_normal X Y Z` (`mg_run`, `mg_fit`, `mg_plot`): the surface normal of the uninclined sample, any direction
+  perpendicular to the beam (review B-05); `--sample_orientation 0/1/2` are its shorthands. The lab -> sample frame
+  transformation is one rotation built from the normal and the inclination; the codes give bit-identical results.
+  Tilted normals work with the per-pixel analyses (events, TOF slices), not with the detector-image analyses. The
+  simulation output stores `instrument/sample_normal` (and `sample_orientation` only for the codes).
 - `--model_dir DIR` (`mg_run`, `mg_fit`; default: the environment variable `MCSTAS_GISANS_MODEL_DIR`): a directory of
   the user's sample models outside the package (e.g. private models in their own repository), searched by name after
   the built-in models, with their layout (version folders `ba<N>/`, files directly in it); `--model_dir DIR -h` lists

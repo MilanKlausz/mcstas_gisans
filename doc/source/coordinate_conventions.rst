@@ -29,6 +29,15 @@ code   surface normal (for :math:`\alpha = 0`)          typical sample
 2      :math:`+x` (the reflected beam goes left)        vertical sample
 =====  ==============================================  ==========================================
 
+Any other direction perpendicular to the beam is given as a vector with ``--sample_normal X Y Z`` (``mg_run``,
+``mg_fit``, ``mg_plot``), e.g. ``--sample_normal 1 1 0`` for a sample rotated by 45° about the beam; the codes are the
+vectors ``-1 0 0``, ``0 1 0`` and ``1 0 0``. The normal is that of the uninclined sample (:math:`z = 0`); the sample is
+inclined by :math:`\alpha` + beam angle about the axis normal × beam. Internally the lab → sample frame transformation is
+one rotation built from this normal and the inclination (``coordinates.CoordinateTransform``); for the codes it reduces
+to exact swaps and sign changes. A normal that is not along :math:`x` or :math:`y` has no pixel grid in the sample
+frame, so it works with the per-pixel analyses (event output, TOF wavelength slices), not with the detector-image
+analyses (monochromatic fits and plots), which stop with an error.
+
 - ``--instrument_beam_angle`` (deg): the angle of the incident beam above the nominal beam axis, in the plane of
   incidence, positive towards the surface normal. D22 uses -0.44 (the beam falls towards a horizontal liquid surface).
 - ``--alpha`` (deg): the incident angle :math:`\alpha_i` between the incident beam and the sample surface. The

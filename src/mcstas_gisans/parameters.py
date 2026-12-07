@@ -4,6 +4,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 
+from .coordinates import sample_normal_of
 from .instrument_defaults import get_instrument_parameters
 from .instrument import Instrument
 from .sample import Sample
@@ -51,7 +52,7 @@ def build_instrument(args, particle_type):
     """The Instrument of the run (instrument parameters incl. CLI overrides, incident angle, wavelength, orientation)."""
     instr_params = get_instrument_parameters(args)
     no_gravity = args.no_gravity if particle_type != 'photon' else True
-    return Instrument(instr_params, args.alpha, args.wavelength_selected, args.sample_orientation, args.wfm, no_gravity)
+    return Instrument(instr_params, args.alpha, args.wavelength_selected, sample_normal_of(args), args.wfm, no_gravity)
 
 
 def get_simulated_angle_range(args, instrument):
@@ -218,7 +219,7 @@ def pack_parameters(args, particle_type):
     """Pack parameters necessary for processing in a single dictionary"""
     instr_params = get_instrument_parameters(args)
     no_gravity = args.no_gravity if particle_type != 'photon' else True
-    instrument = Instrument(instr_params, args.alpha, args.wavelength_selected, args.sample_orientation, args.wfm, no_gravity)
+    instrument = Instrument(instr_params, args.alpha, args.wavelength_selected, sample_normal_of(args), args.wfm, no_gravity)
 
     angle_range = get_simulated_angle_range(args, instrument)
     angle_window_region = getattr(args, 'angle_window_region', None)

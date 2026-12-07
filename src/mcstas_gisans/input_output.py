@@ -175,10 +175,12 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
         'detector_centre_offset_y': sc.scalar(inst.detector.direct_beam_centre_offset_y_nexus, unit='m'),
         'alpha_inc_deg': sc.scalar(np.rad2deg(inst.alpha_inc), unit='deg'),
         'beam_angle': sc.scalar(inst.beam_angle, unit='deg'),
-        'sample_orientation': sc.scalar(inst.detector.sample_orientation),
+        'sample_normal': sc.vector(value=list(inst.detector.sample_normal)),
         'sample_position': sc.vector(value=[0, 0, 0], unit='m'),
         'source_position': sc.vector(value=[0, 0, -inst.nominal_source_sample_distance], unit='m')
     }
+    if inst.detector.sample_orientation is not None:   # the shorthand code, for readers of the code only
+        instrument_metadata['sample_orientation'] = sc.scalar(inst.detector.sample_orientation)
     if not inst.is_tof_instrument:
         instrument_metadata['wavelength_selected'] = sc.scalar(inst.wavelength_selected if inst.wavelength_selected is not None else 0.0, unit='angstrom')
     # Complete, resolved instrument configuration used for this simulation (defaults + CLI overrides),

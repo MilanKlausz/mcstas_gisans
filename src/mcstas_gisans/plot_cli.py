@@ -1,5 +1,6 @@
 
 import argparse
+from .coordinates import resolve_sample_normal_args
 from .instrument_defaults import instrument_defaults
 from .nexus_reader import NXS_FORMATS
 from .exposure import add_exposure_options, check_exposure_options
@@ -52,6 +53,7 @@ def create_argparser():
     storedDataParamGroup.add_argument('--overlay', action='store_true', help = 'Overlay stored data with simulated data.') #TODO isn't it more general than that?
     storedDataParamGroup.add_argument('--normalise_to_nxs', action='store_true', help = 'Normalise the total intensity of each simulated dataset to that of the (first) NeXus file.')
     storedDataParamGroup.add_argument('--sample_orientation', default=None, choices=[0,1,2], type=int, help = 'Orientation of the sample, by the direction of its surface normal (looking along the beam): 1 - horizontal sample, normal up (reflection goes up); 0 - vertical sample, normal pointing right (reflection goes right, towards lower raw detector x index); 2 - vertical sample, normal pointing left (reflection goes left, towards higher raw detector x index).')
+    storedDataParamGroup.add_argument('--sample_normal', nargs=3, type=float, metavar=('X', 'Y', 'Z'), default=None, help='Surface normal of the uninclined sample in the NeXus frame (perpendicular to the beam), the general form of --sample_orientation (see mg_run -h). Default: the value stored in the simulation file.')
     storedDataParamGroup.add_argument('-a', '--alpha', default=None, type=float, help = 'Incident angle on the sample [deg]. Default: the value stored in the simulation file, otherwise 0.')
     storedDataParamGroup.add_argument('--wavelength', type=float, default=None, help = 'Wavelength in Angstrom used for the Q axes (monochromatic instruments) and the TOF binning range. Default: the selected wavelength stored in the simulation file, otherwise 6.0.')
 
@@ -94,6 +96,11 @@ def create_argparser():
 
 def parse_args(parser):
     args = parser.parse_args()
+    if args.sample_orientation is not None or args.sample_normal is not None:
+        try:
+            resolve_sample_normal_args(args)
+        except ValueError as error:
+            parser.error(str(error))
 
 
     if args.instrument_beam_declination_angle is not None:

@@ -54,7 +54,7 @@ class Instrument:
         instr_params: Dict[str, Any],
         alpha_inc_deg: float,
         wavelength_selected: Optional[float],
-        sample_orientation: int,
+        sample_orientation,
         wfm: bool = False,
         no_gravity: bool = False
     ) -> None:
@@ -69,8 +69,9 @@ class Instrument:
             Inclination angle of the sample in degrees.
         wavelength_selected : Optional[float]
             The designated wavelength (Angstrom), or None if purely TOF without reference.
-        sample_orientation : int
-            Sample orientation identifier.
+        sample_orientation : int or sequence of 3 floats
+            Surface normal of the uninclined sample in the NeXus frame, or its shorthand code 0, 1, 2
+            (coordinates.resolve_sample_normal).
         wfm : bool, optional
             Wavelength frame multiplication (True/False). Default is False.
         no_gravity : bool, optional

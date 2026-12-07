@@ -67,6 +67,7 @@ The framework relies on the ``--sample_orientation`` flag to map the BornAgain s
 - **0:** Vertical sample, normal pointing right (-X NeXus axis); the reflected beam goes to the right (lower raw detector x index).
 - **1:** Horizontal sample, normal pointing up (+Y NeXus axis); the reflected beam goes up. This is the default.
 - **2:** Vertical sample, normal pointing left (+X NeXus axis); the reflected beam goes to the left (higher raw detector x index).
+- Any other direction: ``--sample_normal X Y Z`` (the codes are ``-1 0 0``, ``0 1 0``, ``1 0 0``).
 
 The raw detector image is assumed to have its x pixel index increasing along +X (left, looking along the beam) and its y index increasing upwards.
 

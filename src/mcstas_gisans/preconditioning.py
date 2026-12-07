@@ -6,6 +6,7 @@ import logging
 import numpy as np
 from pathlib import Path
 
+from .coordinates import sample_normal_of
 from .instrument_defaults import get_instrument_parameters
 
 from .coordinates import CoordinateTransform
@@ -172,7 +173,7 @@ def precondition(particles, args):
     instr_params = get_instrument_parameters(args)
 
     particles, _ = transform_to_bornagain_coordinate_system(
-        particles, args.alpha, args.sample_orientation, instr_params.get('beam_angle'), getattr(args, 'nexus_y_shift', 0.0))
+        particles, args.alpha, sample_normal_of(args), instr_params.get('beam_angle'), getattr(args, 'nexus_y_shift', 0.0))
 
     particles = propagate_to_sample_surface(particles, args.sample_size_y, args.sample_size_x, args.allow_sample_miss)
     if args.no_t0_correction or not instr_params['tof_instrument']:

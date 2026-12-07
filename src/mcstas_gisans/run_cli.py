@@ -4,6 +4,7 @@ Create and run argparse command line interface for the run script
 import logging
 import argparse
 from .cli_common import DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
+from .coordinates import resolve_sample_normal_args
 
 from .instrument_defaults import instrument_defaults, required_keys_for_wfm, set_instrument_parameters
 from .sample import MODEL_DIR_ENV, Sample, describe_models, model_dir_from_argv
@@ -73,7 +74,8 @@ def create_argparser() -> argparse.ArgumentParser:
     sampleGroup.add_argument('--model_dir', default=None, help=f"A directory of the user's sample models (e.g. private models kept in their own repository), searched after the built-in models; the same layout as the built-in models: version folders ba<N>/ (see the custom sample tutorial) and/or model files directly in it. Default: the environment variable {MODEL_DIR_ENV}, if set. A model name found both among the built-in models and in the directory is an error.")
     sampleGroup.add_argument('--allow_untested_bornagain_version', default=False, action='store_true', help='Use a built-in sample model also if it has no implementation for the installed BornAgain version (all its implementations declare other BORNAGAIN_VERSIONS) (the implementation for the newest older version is used, with a warning; its results may be wrong). Without this option such a model stops the run with an error. The tested versions of each built-in model are listed with --model.')
     sampleGroup.add_argument('--sample_arguments', help='Input arguments of the sample model in format: "arg1=value1;arg2=value2"')
-    sampleGroup.add_argument('--sample_orientation', default=1, choices=[0,1,2], type=int, help='Orientation of the sample, by the direction of its surface normal (looking along the beam): 1 - horizontal sample, normal up (reflection goes up); 0 - vertical sample, normal pointing right (reflection goes right, towards lower raw detector x index); 2 - vertical sample, normal pointing left (reflection goes left, towards higher raw detector x index).')
+    sampleGroup.add_argument('--sample_orientation', default=None, choices=[0,1,2], type=int, help='Orientation of the sample (default: 1), by the direction of its surface normal (looking along the beam): 1 - horizontal sample, normal up (reflection goes up); 0 - vertical sample, normal pointing right (reflection goes right, towards lower raw detector x index); 2 - vertical sample, normal pointing left (reflection goes left, towards higher raw detector x index).')
+    sampleGroup.add_argument('--sample_normal', nargs=3, type=float, metavar=('X', 'Y', 'Z'), default=None, help='Surface normal of the sample before its inclination, any direction perpendicular to the beam, in the NeXus (lab) frame: x horizontal (left when looking along the beam), y up, z along the beam (z must be 0). The general form of --sample_orientation (codes 0, 1, 2 = -1 0 0, 0 1 0, 1 0 0), e.g. 1 1 0 for a sample rotated by 45 deg about the beam. The sample is inclined by --alpha about the axis normal x beam. A normal that is not along x or y works with the per-pixel analyses (events, TOF wavelength slices), not with the detector-image analyses (monochromatic fits and plots).')
     sampleGroup.add_argument('--sample_size_y', default=0.06, type=float, help='Size of sample perpendicular to beam (along y-axis in BornAgain geometry). [m]')
     sampleGroup.add_argument('--sample_size_x', default=0.08, type=float, help='Size of sample along the beam (along x-axis in BornAgain geometry). [m]')
     sampleGroup.add_argument('--allow_sample_miss', default=False, action='store_true', help='Allow incident neutrons to miss the sample, and be directly propagated to the detector surface. This option can be used to simulate overillumination, or direct beam simulation by also setting one of the sample sizes to zero.')
@@ -146,6 +148,10 @@ def parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
         parser.error("Cannot specify --sampling together with --rays_per_pixel")
     if (args.sampling is not None or args.rays_per_pixel is not None) and has_explicit_directions:
         parser.error("Cannot specify --sampling or --rays_per_pixel together with --outgoing_directions, --outgoing_directions_horizontal or --outgoing_directions_vertical")
+    try:
+        resolve_sample_normal_args(args)
+    except ValueError as error:
+        parser.error(str(error))
     if args.tof_frame_period is not None and args.tof_frame_period <= 0:
         parser.error("--tof_frame_period must be positive [ms]")
     if args.tof_frame_period is None and args.tof_frame_start != 0.0:

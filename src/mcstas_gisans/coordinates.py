@@ -2,37 +2,117 @@ import numpy as np
 from typing import Tuple, Union
 import numpy.typing as npt
 
+BEAM_AXIS = np.array([0.0, 0.0, 1.0])
+# shorthand codes of --sample_orientation: the surface normal of the uninclined sample in the NeXus frame
+SAMPLE_ORIENTATION_NORMALS = {0: (-1.0, 0.0, 0.0), 1: (0.0, 1.0, 0.0), 2: (1.0, 0.0, 0.0)}
+
+
+def resolve_sample_normal(value) -> npt.NDArray[np.float64]:
+    """
+    The unit surface normal of the uninclined sample in the NeXus frame (x left, y up, z along the beam) from a
+    shorthand code (0, 1, 2) or a vector. The normal must be perpendicular to the beam: the inclination of the sample
+    is --alpha (and the beam angle), applied about the axis normal x beam.
+    """
+    if isinstance(value, (int, np.integer)) and not isinstance(value, bool):
+        if int(value) not in SAMPLE_ORIENTATION_NORMALS:
+            raise ValueError(f"Unknown sample orientation: {value} (codes: 0, 1, 2, or a surface normal vector)")
+        return np.array(SAMPLE_ORIENTATION_NORMALS[int(value)], dtype=np.float64)
+    normal = np.asarray(value, dtype=np.float64).reshape(-1)
+    if normal.shape != (3,) or not np.all(np.isfinite(normal)):
+        raise ValueError(f"The sample normal must be 3 finite numbers (x y z, NeXus frame), got {value!r}")
+    length = float(np.linalg.norm(normal))
+    if length == 0.0:
+        raise ValueError("The sample normal must not be the zero vector")
+    if abs(normal[2]) > 1e-9 * length:
+        raise ValueError(f"The sample normal {list(normal)} must be perpendicular to the beam (z = 0, NeXus frame): "
+                         "it gives the orientation of the uninclined sample; its inclination is --alpha")
+    normal = normal / length
+    normal[2] = 0.0
+    for code, axis in SAMPLE_ORIENTATION_NORMALS.items():   # exact axis vectors for the codes
+        if np.allclose(normal, axis, rtol=0, atol=1e-12):
+            return np.array(axis, dtype=np.float64)
+    return normal
+
+
+def sample_orientation_code(normal):
+    """The shorthand code (0, 1, 2) of a surface normal, or None for another direction."""
+    normal = resolve_sample_normal(normal)
+    for code, axis in SAMPLE_ORIENTATION_NORMALS.items():
+        if np.array_equal(normal, axis):
+            return code
+    return None
+
+
+def resolve_sample_normal_args(args, prefix=''):
+    """
+    Resolve --<prefix>sample_orientation (a code) and --<prefix>sample_normal (a vector) into args.<prefix>sample_normal
+    (a list of 3 floats, unit length) and args.<prefix>sample_orientation (its code, or None). Without either option the
+    default is code 1 (horizontal sample).
+    """
+    code = getattr(args, prefix + 'sample_orientation', None)
+    vector = getattr(args, prefix + 'sample_normal', None)
+    if code is not None and vector is not None:
+        raise ValueError(f"--{prefix}sample_orientation and --{prefix}sample_normal give the same thing: use one of them")
+    normal = resolve_sample_normal(vector if vector is not None else (1 if code is None else code))
+    setattr(args, prefix + 'sample_normal', [float(v) for v in normal])
+    setattr(args, prefix + 'sample_orientation', sample_orientation_code(normal))
+    return args
+
+
+def sample_normal_of(args, prefix=''):
+    """The surface normal of a run (args.<prefix>sample_normal, else from the code args.<prefix>sample_orientation,
+    else code 1), for namespaces that did not go through resolve_sample_normal_args."""
+    vector = getattr(args, prefix + 'sample_normal', None)
+    if vector is not None:
+        return [float(v) for v in resolve_sample_normal(vector)]
+    code = getattr(args, prefix + 'sample_orientation', None)
+    return [float(v) for v in resolve_sample_normal(1 if code is None else code)]
+
+
+def _signed(a, u, b, v):
+    """a*u + b*v for a, b in {-1, 0, 1} with exactly one of them non-zero, without arithmetic (exact)."""
+    if a != 0:
+        return u if a > 0 else -u
+    return v if b > 0 else -v
+
 class CoordinateTransform:
     """
     Handles coordinate transformations between NeXus coordinate system
     and BornAgain sample-centric coordinate system, taking into account:
-    1. Sample orientation (rotation around the beam axis Z_nexus by 0, +/-90 degrees)
-    2. Sample inclination angle alpha (rotation in the vertical-longitudinal plane)
+    1. Sample orientation: the direction of the surface normal of the uninclined sample, any direction
+    perpendicular to the beam (a rotation of the sample about the beam axis); review B-05.
+    2. Sample inclination angle alpha (rotation about the in-plane axis normal x beam).
+
+    The uninclined BornAgain frame has x along the beam (NeXus z), z along the surface normal and y = z x x. The
+    shorthand codes of --sample_orientation are three normals (NeXus frame: x = horizontal, pointing left when looking
+    along the beam; y = up; z = along the beam):
+
+    - 0 = vertical sample, surface normal along -x (reflected beam goes right)
+    - 1 = horizontal sample, surface normal along +y (reflected beam goes up)
+    - 2 = vertical sample, surface normal along +x (reflected beam goes left)
+
+    For these (axis_aligned) the transformations are exact swaps and sign changes, and a raw detector image (pixel
+    index ix along +x, iy along +y) can be rotated into the sample frame (rotate_detector_image).
 
     Attributes
     ----------
     sample_inclination : float
         The inclination angle of the sample in radians.
-    sample_orientation : int
-        The orientation of the sample, defined by the direction of its surface
-        normal (the BornAgain z axis) in the NeXus frame (x = horizontal, pointing
-        left when looking along the beam; y = up; z = along the beam):
-        0 = Vertical sample, surface normal along -x (reflected beam goes right)
-        1 = Horizontal sample, surface normal along +y (reflected beam goes up)
-        2 = Vertical sample, surface normal along +x (reflected beam goes left)
-        The raw detector image is assumed to have pixel index ix increasing
-        along +x and iy increasing along +y.
+    sample_normal : ndarray
+        Unit surface normal of the uninclined sample, NeXus frame.
+    sample_orientation : int or None
+        The shorthand code of sample_normal, None for other directions.
+    orientation_matrix : ndarray (3, 3)
+        Rows: the uninclined BornAgain axes in the NeXus frame.
+    axis_aligned : bool
+        The normal is one of the coordinate axes (the codes).
     inverse_sample_inclination_rotation_matrix : ndarray
         2x2 rotation matrix for inverse sample inclination.
     sample_inclination_rotation_matrix : ndarray
         2x2 rotation matrix for forward sample inclination.
-    apply_sample_orientation_transform : Callable
-        Pre-bound method for applying sample orientation transformation.
-    _apply_inverse_sample_orientation_transform : Callable
-        Pre-bound method for applying inverse sample orientation transformation.
     """
 
-    def __init__(self, sample_inclination: float, sample_orientation: int) -> None:
+    def __init__(self, sample_inclination: float, sample_orientation) -> None:
         """
         Initialize the CoordinateTransform object.
 
@@ -40,11 +120,18 @@ class CoordinateTransform:
         ----------
         sample_inclination : float
             Sample inclination angle (alpha) in radians.
-        sample_orientation : int
-            Sample orientation code (0, 1, or 2).
+        sample_orientation : int or sequence of 3 floats
+            The surface normal of the uninclined sample in the NeXus (lab) frame, perpendicular to the beam (z), or
+            one of the shorthand codes 0, 1, 2 (SAMPLE_ORIENTATION_NORMALS).
         """
         self.sample_inclination = sample_inclination
-        self.sample_orientation = sample_orientation
+        self.sample_normal = resolve_sample_normal(sample_orientation)
+        self.sample_orientation = sample_orientation_code(self.sample_normal)
+        # rows: the uninclined BornAgain axes in the NeXus frame (x = beam, y = normal x beam, z = normal); for the
+        # codes the entries are 0 and +-1, so the transformations are exact (sign changes and swaps)
+        normal = self.sample_normal
+        self.orientation_matrix = np.array([BEAM_AXIS, np.cross(normal, BEAM_AXIS), normal], dtype=np.float64)
+        self.axis_aligned = bool(np.all(np.isin(self.orientation_matrix, (-1.0, 0.0, 1.0))))
 
         # 2D Rotation matrices for sample inclination angle alpha
         self.inverse_sample_inclination_rotation_matrix = np.array([
@@ -57,40 +144,21 @@ class CoordinateTransform:
             [np.sin(-sample_inclination), np.cos(-sample_inclination)],
         ])
 
-        # Pre-bind sample orientation dependent methods to eliminate branching
-        match sample_orientation:
-            case 0:
-                self.apply_sample_orientation_transform = self._transform_sample_orient_0
-                self._apply_inverse_sample_orientation_transform = self._inverse_sample_orient_0
-            case 1:
-                self.apply_sample_orientation_transform = self._transform_sample_orient_1
-                self._apply_inverse_sample_orientation_transform = self._inverse_sample_orient_1
-            case 2:
-                self.apply_sample_orientation_transform = self._transform_sample_orient_2
-                self._apply_inverse_sample_orientation_transform = self._inverse_sample_orient_2
-            case _:
-                raise ValueError(f"Unknown sample orientation: {sample_orientation}")
+    def apply_sample_orientation_transform(self, x_nexus, y_nexus):
+        """(x_nexus, y_nexus) -> (y_bornagain, z_bornagain) of the uninclined sample frame (the plane perpendicular to
+        the beam). Code 0: normal (z_BA) = -x_nexus, y_BA = +y_nexus; code 1: (x, y); code 2: (-y, x)."""
+        m = self.orientation_matrix
+        if self.axis_aligned:   # exact: no products with 0 (keeps -0.0, inf and nan as the swap/sign change would)
+            return (_signed(m[1, 0], x_nexus, m[1, 1], y_nexus), _signed(m[2, 0], x_nexus, m[2, 1], y_nexus))
+        return m[1, 0] * x_nexus + m[1, 1] * y_nexus, m[2, 0] * x_nexus + m[2, 1] * y_nexus
 
-    # (x_nexus, y_nexus) -> (y_bornagain, z_bornagain) of the uninclined sample frame.
-    # Orientation 0: normal (z_BA) = -x_nexus, y_BA = +y_nexus (up).
-    def _transform_sample_orient_0(self, x_nexus: Union[float, npt.NDArray], y_nexus: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return y_nexus, -x_nexus
-
-    def _transform_sample_orient_1(self, x_nexus: Union[float, npt.NDArray], y_nexus: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return x_nexus, y_nexus
-
-    # Orientation 2: normal (z_BA) = +x_nexus, y_BA = -y_nexus (down).
-    def _transform_sample_orient_2(self, x_nexus: Union[float, npt.NDArray], y_nexus: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return -y_nexus, x_nexus
-
-    def _inverse_sample_orient_0(self, x_uninclined: Union[float, npt.NDArray], y_uninclined: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return -y_uninclined, x_uninclined
-
-    def _inverse_sample_orient_1(self, x_uninclined: Union[float, npt.NDArray], y_uninclined: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return x_uninclined, y_uninclined
-
-    def _inverse_sample_orient_2(self, x_uninclined: Union[float, npt.NDArray], y_uninclined: Union[float, npt.NDArray]) -> Tuple[Union[float, npt.NDArray], Union[float, npt.NDArray]]:
-        return y_uninclined, -x_uninclined
+    def _apply_inverse_sample_orientation_transform(self, y_uninclined, z_uninclined):
+        """Inverse of apply_sample_orientation_transform: (y_BA, z_BA) of the uninclined frame -> (x_nexus, y_nexus)."""
+        m = self.orientation_matrix
+        if self.axis_aligned:
+            return (_signed(m[1, 0], y_uninclined, m[2, 0], z_uninclined),
+                    _signed(m[1, 1], y_uninclined, m[2, 1], z_uninclined))
+        return m[1, 0] * y_uninclined + m[2, 0] * z_uninclined, m[1, 1] * y_uninclined + m[2, 1] * z_uninclined
 
     def rotate_detector_image(self, hist_nexus: npt.NDArray) -> npt.NDArray:
         """
@@ -110,6 +178,10 @@ class CoordinateTransform:
         ndarray
             Rotated image array.
         """
+        if not self.axis_aligned:
+            raise ValueError(f"A detector image can only be rotated into the sample frame for a surface normal along a "
+                             f"detector axis (--sample_orientation 0/1/2), not {list(self.sample_normal)}; this "
+                             "analysis needs the per-pixel (TOF/event) path for a tilted sample")
         ex_y, ex_z = self.apply_sample_orientation_transform(1, 0)
         ey_y, ey_z = self.apply_sample_orientation_transform(0, 1)
         if ex_y != 0:  # raw x -> BornAgain y, raw y -> BornAgain z

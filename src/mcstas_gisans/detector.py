@@ -41,8 +41,10 @@ class Detector:
         Maximum boundary of the detector along NeXus Y-axis (m).
     coords : CoordinateTransform
         Instance handling coordinate conversions.
-    sample_orientation : int
-        Sample orientation identifier.
+    sample_orientation : int or None
+        Shorthand code of the sample normal (None for other directions).
+    sample_normal : ndarray
+        Unit surface normal of the uninclined sample, NeXus frame.
     size_y_bornagain : float
         Detector width in BornAgain frame (m).
     size_z_bornagain : float
@@ -81,7 +83,7 @@ class Detector:
         self,
         det_params: Dict[str, Any],
         sample_inclination: float,
-        sample_orientation: int,
+        sample_orientation,
         no_gravity: bool
     ) -> None:
         """
@@ -93,8 +95,8 @@ class Detector:
             Dictionary of detector parameters (size, pixels, resolution, direct_beam_centre_offset).
         sample_inclination : float
             Inclination angle of the sample in radians.
-        sample_orientation : int
-            Orientation identifier for the sample.
+        sample_orientation : int or sequence of 3 floats
+            Surface normal of the uninclined sample (NeXus frame) or its shorthand code (coordinates.py).
         no_gravity : bool
             Whether to disable gravity effects.
         """
@@ -117,23 +119,33 @@ class Detector:
         self.max_edge_y_nexus = self.direct_beam_centre_offset_y_nexus + 0.5 * self.size_y_nexus
 
         self.coords = CoordinateTransform(sample_inclination, sample_orientation)
-        self.sample_orientation = sample_orientation
+        self.sample_orientation = self.coords.sample_orientation
+        self.sample_normal = self.coords.sample_normal
 
-        sy_bornagain, sz_bornagain = self.coords.apply_sample_orientation_transform(size_nexus[0], size_nexus[1])
-        self.size_y_bornagain, self.size_z_bornagain = abs(float(sy_bornagain)), abs(float(sz_bornagain))
-
-        py_bornagain, pz_bornagain = self.coords.apply_sample_orientation_transform(pixels_nexus[0], pixels_nexus[1])
-        self.pixels_y_bornagain, self.pixels_z_bornagain = abs(int(py_bornagain)), abs(int(pz_bornagain))
-
-        oy_bornagain, oz_bornagain = self.coords.apply_sample_orientation_transform(offset_nexus[0], offset_nexus[1])
-        self.direct_beam_centre_offset_y_bornagain, self.direct_beam_centre_offset_z_bornagain = float(oy_bornagain), float(oz_bornagain)
-
-        self.pixel_size_y_bornagain = self.size_y_bornagain / self.pixels_y_bornagain
-        self.pixel_size_z_bornagain = self.size_z_bornagain / self.pixels_z_bornagain
-        self.min_edge_y_bornagain = self.direct_beam_centre_offset_y_bornagain - 0.5 * self.size_y_bornagain
-        self.min_edge_z_bornagain = self.direct_beam_centre_offset_z_bornagain - 0.5 * self.size_z_bornagain
-        self.max_edge_y_bornagain = self.direct_beam_centre_offset_y_bornagain + 0.5 * self.size_y_bornagain
-        self.max_edge_z_bornagain = self.direct_beam_centre_offset_z_bornagain + 0.5 * self.size_z_bornagain
+        # extent in the uninclined sample frame: from the four corners (exact swaps/sign changes for the codes)
+        corners_x = np.array([self.min_edge_x_nexus, self.max_edge_x_nexus, self.min_edge_x_nexus, self.max_edge_x_nexus])
+        corners_y = np.array([self.min_edge_y_nexus, self.min_edge_y_nexus, self.max_edge_y_nexus, self.max_edge_y_nexus])
+        corners_y_ba, corners_z_ba = self.coords.apply_sample_orientation_transform(corners_x, corners_y)
+        self.min_edge_y_bornagain, self.max_edge_y_bornagain = float(corners_y_ba.min()), float(corners_y_ba.max())
+        self.min_edge_z_bornagain, self.max_edge_z_bornagain = float(corners_z_ba.min()), float(corners_z_ba.max())
+        if self.coords.axis_aligned:
+            sy_bornagain, sz_bornagain = self.coords.apply_sample_orientation_transform(self.size_x_nexus, self.size_y_nexus)
+            self.size_y_bornagain, self.size_z_bornagain = abs(float(sy_bornagain)), abs(float(sz_bornagain))
+        else:
+            self.size_y_bornagain = self.max_edge_y_bornagain - self.min_edge_y_bornagain
+            self.size_z_bornagain = self.max_edge_z_bornagain - self.min_edge_z_bornagain
+        self.direct_beam_centre_offset_y_bornagain, self.direct_beam_centre_offset_z_bornagain = (
+            float(v) for v in self.coords.apply_sample_orientation_transform(offset_nexus[0], offset_nexus[1]))
+        if self.coords.axis_aligned:
+            # the pixel grid in the sample frame (images rotated with CoordinateTransform.rotate_detector_image)
+            py_bornagain, pz_bornagain = self.coords.apply_sample_orientation_transform(self.pixels_x_nexus, self.pixels_y_nexus)
+            self.pixels_y_bornagain, self.pixels_z_bornagain = abs(int(py_bornagain)), abs(int(pz_bornagain))
+            self.pixel_size_y_bornagain = self.size_y_bornagain / self.pixels_y_bornagain
+            self.pixel_size_z_bornagain = self.size_z_bornagain / self.pixels_z_bornagain
+        else:
+            # a tilted sample: no pixel grid in the sample frame; the smaller pixel size sets the angular resolution
+            self.pixels_y_bornagain = self.pixels_z_bornagain = None
+            self.pixel_size_y_bornagain = self.pixel_size_z_bornagain = min(self.pixel_size_x_nexus, self.pixel_size_y_nexus)
         # detector resolution is a property of the detector itself: smear in the NeXus (lab) frame
         self.sigma_x_nexus = float(res_nexus[0]) / 2.355
         self.sigma_y_nexus = float(res_nexus[1]) / 2.355

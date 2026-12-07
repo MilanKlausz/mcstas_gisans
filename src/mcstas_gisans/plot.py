@@ -15,6 +15,7 @@ from .plotting_utils import plot_q_1d, log_plot_2d, extract_range_to_1d, show_or
 from .experiment_time import upscale_simple
 from .exposure import equivalent_experiment_time, has_exposure
 from .input_output import load_scipp_file
+from .coordinates import resolve_sample_normal
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ def get_overlay_plot_axes(column: int = 2) -> Tuple[List[plt.Axes], plt.Axes]:
     link_axes(axes_top, axes_bottom)
     return axes_top, axes_bottom
 
-PLOT_DEFAULTS = {'instrument': 'd22', 'alpha': 0.0, 'sample_orientation': 1, 'wavelength': 6.0}
+PLOT_DEFAULTS = {'instrument': 'd22', 'alpha': 0.0, 'sample_normal': [0.0, 1.0, 0.0], 'wavelength': 6.0}
 
 
 def _extract_metadata_from_scipp(scipp_dg: Any) -> Dict[str, Any]:
@@ -108,6 +109,10 @@ def _extract_metadata_from_scipp(scipp_dg: Any) -> Dict[str, Any]:
                           ('beam_angle', 'beam_angle'), ('no_gravity', 'no_gravity'), ('wfm', 'wfm')):
         if key in inst:
             metadata[meta_key] = value(key)
+    if 'sample_normal' in inst:
+        metadata['sample_normal'] = [float(v) for v in inst['sample_normal'].value]
+    elif metadata.get('sample_orientation') is not None:   # files of release 2.x: the code only
+        metadata['sample_normal'] = [float(v) for v in resolve_sample_normal(int(metadata['sample_orientation']))]
     if 'wavelength_selected' in inst and value('wavelength_selected'):
         metadata['wavelength'] = float(value('wavelength_selected'))
     if 'detector_centre_offset_x' in inst and 'detector_centre_offset_y' in inst:
@@ -160,12 +165,12 @@ def build_plot_instrument(args: Any, metadata: Dict[str, Any], label: str = 'the
 
     settings = {
         'alpha': float(_cli_or_metadata(args, 'alpha', metadata, label)),
-        'sample_orientation': int(_cli_or_metadata(args, 'sample_orientation', metadata, label)),
+        'sample_normal': [float(v) for v in _cli_or_metadata(args, 'sample_normal', metadata, label)],
         'wavelength': float(_cli_or_metadata(args, 'wavelength', metadata, label)),
         'no_gravity': bool(metadata.get('no_gravity', False)),
         'wfm': bool(metadata.get('wfm', False)),
     }
-    instrument = Instrument(params, settings['alpha'], settings['wavelength'], settings['sample_orientation'],
+    instrument = Instrument(params, settings['alpha'], settings['wavelength'], settings['sample_normal'],
                             wfm=settings['wfm'], no_gravity=settings['no_gravity'])
     return instrument, params, settings
 
@@ -248,7 +253,7 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
     else:
         _, base_params, settings = build_plot_instrument(args, {})
     nxs_params = get_nxs_instrument_parameters(args, default_instr_name=base_params['name'], base=base_params)
-    orientation = int(args.nxs_sample_orientation) if getattr(args, 'nxs_sample_orientation', None) is not None else settings['sample_orientation']
+    orientation = int(args.nxs_sample_orientation) if getattr(args, 'nxs_sample_orientation', None) is not None else settings['sample_normal']
     nxs_instrument = Instrument(nxs_params, settings['alpha'], settings['wavelength'], orientation)
 
     nxs_labels = args.nxs_label if args.nxs_label else [os.path.basename(f) for f in args.nxs]  # default to the file name

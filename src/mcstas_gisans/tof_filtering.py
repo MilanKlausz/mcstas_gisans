@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, List
 
+from .coordinates import sample_normal_of
 from .instrument_defaults import get_instrument_parameters
 from .input_output import print_tof_limits
 
@@ -70,7 +71,7 @@ def get_tof_filtering_limits(args: Any) -> List[float]:
         elif wavelength_slices:
             from .instrument import Instrument
             from .tof_slices import mcpl_tof_limits, MCPL_TOF_RELATIVE_MARGIN
-            source_sample_distance = Instrument(inst_params, args.alpha, None, args.sample_orientation, getattr(args, 'wfm', False)).nominal_source_sample_distance
+            source_sample_distance = Instrument(inst_params, args.alpha, None, sample_normal_of(args), getattr(args, 'wfm', False)).nominal_source_sample_distance
             tof_limits = mcpl_tof_limits(wavelength_slices, source_sample_distance)
             logger.info(f"MCPL TOF limits of the wavelength slice(s) (over {source_sample_distance:g} m, "
                         f"widened by {MCPL_TOF_RELATIVE_MARGIN:.0%}): {tof_limits[0]:.3f} - {tof_limits[1]:.3f} [millisecond]")
