@@ -1,5 +1,7 @@
 
 import logging
+from typing import Optional, Tuple
+
 import numpy as np
 
 from .instrument_defaults import get_instrument_parameters
@@ -135,12 +137,20 @@ def neutron_angle_windows(region, particles, instrument, iterations=3):
     return window + np.array([-margin, margin, -margin, margin])
 
 
+def tof_frame(args) -> Optional[Tuple[float, float]]:
+    """(start, period) [s] of the recorded TOF window (--tof_frame_start/--tof_frame_period [ms]), None without folding."""
+    period = getattr(args, 'tof_frame_period', None)
+    if period is None:
+        return None
+    return float(getattr(args, 'tof_frame_start', 0.0) or 0.0) * 1e-3, float(period) * 1e-3
+
+
 def hits_sample(args, particles):
     """Boolean array: which of the (preconditioned) particles hit the sample, i.e. are scattered."""
     if not len(particles):
         return np.zeros(0, dtype=bool)
     sample = Sample(args.sample_size_y, args.sample_size_x, args.model, None,
-                    getattr(args, 'allow_untested_bornagain_version', False))
+                    getattr(args, 'allow_untested_bornagain_version', False), getattr(args, 'model_dir', None))
     columns = np.asarray(particles).T  # p, x, y, z, vx, vy, vz, ... (BornAgain frame)
     return ~np.asarray(sample.sample_missed(columns[1], columns[2], columns[3], columns[6]), dtype=bool)
 
@@ -219,7 +229,7 @@ def pack_parameters(args, particle_type):
         logger.debug(f"Simulated angle range [deg]: horiz=[{angle_range[0]:.4f}, {angle_range[1]:.4f}], vert=[{angle_range[2]:.4f}, {angle_range[3]:.4f}]")
 
     sample = Sample(args.sample_size_y, args.sample_size_x, args.model, args.sample_arguments,
-                    getattr(args, 'allow_untested_bornagain_version', False))
+                    getattr(args, 'allow_untested_bornagain_version', False), getattr(args, 'model_dir', None))
 
     if getattr(args, 'outgoing_directions_horizontal', None) is not None:
         outgoing_directions_horizontal = args.outgoing_directions_horizontal
@@ -231,6 +241,8 @@ def pack_parameters(args, particle_type):
         outgoing_directions_horizontal = outgoing_directions
         outgoing_directions_vertical = outgoing_directions
 
+    if tof_frame(args) is not None and not instrument.is_tof_instrument:
+        raise ValueError(f"--tof_frame_period: {args.instrument} is not a TOF instrument (the TOF is not recorded).")
     return {
         'outgoing_directions_horizontal': outgoing_directions_horizontal,
         'outgoing_directions_vertical': outgoing_directions_vertical,
@@ -250,4 +262,5 @@ def pack_parameters(args, particle_type):
         'analyzer_transmission': args.analyzer_transmission,
         'bornagain_number_of_threads': args.bornagain_number_of_threads,
         'random_seed': getattr(args, 'seed', None),
+        'tof_frame': tof_frame(args),
     }

@@ -3,8 +3,10 @@ Write the reference results of the built-in sample models for the installed Born
 tests/data/builtin_model_references.json (used by test_sample_versions.py).
 
 Run it once with a BornAgain version of each version folder (e.g. 21.2 for ba21/, 23.0 for ba22/, 24.1 for ba24/)
-after changing a model, and before extending the BORNAGAIN_VERSIONS of a model to a new BornAgain version only if
-test_sample_versions.py passes with the new version:
+after changing a model. Run with a newer BornAgain version of a folder's range (e.g. 25 for ba24/) only where that
+version changes the results for a known reason (e.g. a BornAgain correction; say so in the CHANGELOG): its results
+are stored as 'newer' -> version, next to the folder's own ones. Extend the BORNAGAIN_VERSIONS of a model to a new
+BornAgain version only if test_sample_versions.py passes with it (or the differences are understood):
 
     python tests/make_builtin_model_references.py
 """
@@ -37,12 +39,14 @@ def main():
             continue
         folder, _ = select_implementation(name, implementations, major)
         module = Sample(0.1, 0.1, name, None).get_module()
-        references.setdefault(name, {})[folder] = {
-            'bornagain': ba.version_str,
-            'plain': simulate(module, False),
-            'avg_materials': simulate(module, True),
-        }
-        print(name, folder, references[name][folder])
+        result = {'bornagain': ba.version_str, 'plain': simulate(module, False), 'avg_materials': simulate(module, True)}
+        entry = references.setdefault(name, {}).setdefault(folder, {})
+        if major == int(folder[2:]):     # the first version of the folder: its reference
+            entry.update(result)
+        elif any(abs(result[k] - entry[k]) > 1e-6 * abs(entry[k]) for k in ('plain', 'avg_materials')):
+            # a newer version with other results (a BornAgain change): its own entry
+            entry.setdefault('newer', {})[str(major)] = result
+        print(name, folder, result)
     REFERENCE_FILE.write_text(json.dumps(references, indent=1, sort_keys=True) + '\n')
 
 

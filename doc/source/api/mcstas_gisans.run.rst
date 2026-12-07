@@ -11,6 +11,7 @@
       bornagain_threads
       describe_bornagain_threads
       directions_reaching_region
+      fold_into_frame
       get_result_intensities
       get_simulation
       get_simulation_specular

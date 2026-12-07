@@ -150,12 +150,14 @@ def get_simulation(
     analyzer_direction: List[float],
     analyzer_efficiency: float,
     analyzer_transmission: float,
-    masked_rectangles: Optional[List[Tuple[float, float, float, float]]] = None
+    skipped_bins: Optional[np.ndarray] = None
 ) -> ba.ScatteringSimulation:
     """
     Create a simulation with outgoing_directions_horizontal and _vertical pixels covering the 4-element angle_range
-    [horiz_min, horiz_max, vert_min, vert_max] in degrees. The bins inside masked_rectangles (phi_low, alpha_low,
-    phi_high, alpha_high) [deg] are masked: BornAgain does not compute them (their intensity is 0).
+    [horiz_min, horiz_max, vert_min, vert_max] in degrees. The bins where skipped_bins is True (shape (horizontal,
+    vertical), the vertical bins from the highest alpha_f down, as the weights of _execute_bornagain_simulation) are
+    masked: BornAgain does not compute them (their intensity is 0, see get_result_intensities). BornAgain 25 takes the
+    mask as a bitmap (SphericalDetector.setMask), earlier versions as rectangles (addMask).
     """
     beam = ba.Beam(p, wavelength*angstrom, alpha_i*deg)
 
@@ -167,8 +169,14 @@ def get_simulation(
         outgoing_directions_horizontal, (horiz_min + rand_deg_phi)*deg, (horiz_max + rand_deg_phi)*deg,
         outgoing_directions_vertical, (vert_min + rand_deg_alpha)*deg, (vert_max + rand_deg_alpha)*deg
     )
-    for phi_low, alpha_low, phi_high, alpha_high in masked_rectangles or []:
-        detector.addMask(ba.Rectangle(phi_low*deg, alpha_low*deg, phi_high*deg, alpha_high*deg), True)
+    if skipped_bins is not None and np.any(skipped_bins):
+        if hasattr(detector, 'setMask'):  # BornAgain >= 25: (n_alpha, n_phi), alpha ascending
+            detector.setMask(np.ascontiguousarray(np.asarray(skipped_bins, dtype=bool).T[::-1, :]))
+        else:
+            alpha_f, phi_f = _grid_centres(angle_range, outgoing_directions_horizontal, outgoing_directions_vertical,
+                                           rand_deg_phi, rand_deg_alpha)
+            for phi_low, alpha_low, phi_high, alpha_high in _skipped_direction_rectangles(skipped_bins, alpha_f, phi_f):
+                detector.addMask(ba.Rectangle(phi_low*deg, alpha_low*deg, phi_high*deg, alpha_high*deg), True)
     if polarization:
         beam.setPolarization(ba.R3(*polarization))
         if analyzer_direction:
@@ -217,7 +225,8 @@ def get_result_intensities(res: Any) -> np.ndarray:
     else:
         logger.error("ERROR: Could not extract data from the simulation result.")
         sys.exit("Terminating script due to incompatible BornAgain version.")
-    return pout
+    pout = np.asarray(pout, dtype=np.float64)
+    return np.where(np.isnan(pout), 0.0, pout)  # bins masked with setMask (BornAgain 25) are NaN: not computed, 0
 
 def _execute_bornagain_simulation(
     sample_model: Any,
@@ -252,15 +261,13 @@ def _execute_bornagain_simulation(
     # each intensity belongs to its bin centre; rows are ordered from the highest alpha_f downwards
     alpha_f, phi_f = _grid_centres(angle_range, outgoing_directions_horizontal, outgoing_directions_vertical, rand_deg_phi, rand_deg_alpha)
 
-    masked_rectangles = None
+    skip = None
     n_skipped = 0
     if direction_filter is not None:
         skip = ~direction_filter(alpha_f, phi_f)
         n_skipped = int(skip.sum())
         if skip.all():  # no direction can reach the region: nothing to simulate
             return np.zeros(skip.size), alpha_f, phi_f, n_skipped
-        if n_skipped:
-            masked_rectangles = _skipped_direction_rectangles(skip, alpha_f, phi_f)
 
     sim = get_simulation(
         sample_model, outgoing_directions_horizontal, outgoing_directions_vertical,
@@ -268,7 +275,7 @@ def _execute_bornagain_simulation(
         analyzer_direction=params.get('analyzer_direction', [0,0,0]),
         analyzer_efficiency=params.get('analyzer_efficiency', 1.0),
         analyzer_transmission=params.get('analyzer_transmission', 0.5),
-        masked_rectangles=masked_rectangles
+        skipped_bins=skip if n_skipped else None
     )
     sim.options().setUseAvgMaterials(params.get('use_avg_materials', True))
     sim.options().setIncludeSpecular(params.get('specular') == 'include_specular')
@@ -364,6 +371,20 @@ def _update_tof_histogram(
     if np.any(inside):
         np.add.at(tof_hist, (detector_id[inside], tof_bin[inside]), valid_weights[inside])
         np.add.at(tof_hist_weights_squared, (detector_id[inside], tof_bin[inside]), valid_weights[inside]**2)
+
+def fold_into_frame(tof: np.ndarray, frame: Optional[Tuple[float, float]]) -> np.ndarray:
+    """
+    The TOF [s] as the data acquisition records it (review A-05): with frame = (start, period) [s] the time since the
+    pulse is folded into the window [start, start + period) (start + ((t - start) mod period)), the steady state of a
+    pulse train for a simulation of one pulse: a neutron arriving after the end of the window is recorded at the start
+    of the next one. frame None: unchanged.
+    """
+    if frame is None:
+        return tof
+    start, period = frame
+    folded = start + np.mod(tof - start, period)
+    # rounding can give exactly start + period (np.mod of tiny negative values, or the addition): that is the start
+    return np.where(folded >= start + period, start, folded)
 
 def seed_particle_rng(random_seed: Optional[int], particle_index: int) -> np.random.RandomState:
     """
@@ -536,12 +557,12 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                     )
                 elif tof_hist is not None:
                     _update_tof_histogram(
-                        detector_id, t + sd_tof[valid_mask], valid_weights, tof_bin_edges,
+                        detector_id, fold_into_frame(t + sd_tof[valid_mask], params.get('tof_frame')), valid_weights, tof_bin_edges,
                         tof_hist, tof_hist_weights_squared
                     )
                 else:
                     valid_sd_tof = sd_tof[valid_mask]
-                    total_tof = t + valid_sd_tof
+                    total_tof = fold_into_frame(t + valid_sd_tof, params.get('tof_frame'))
                     buffer_idx = _update_tof_buffer(
                         valid_weights, detector_id, total_tof,
                         event_buffer, f_temp, buffer_idx, buffer_capacity

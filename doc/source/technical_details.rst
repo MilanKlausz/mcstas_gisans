@@ -138,6 +138,23 @@ The T0 correction accounts for the pulse width of the source. It is only needed 
 * There is no t0 per wavelength slice. With ``--wavelength_slice`` (a whole band reduced in several slices) the monitor-based t0 is refused; use ``--no_t0_correction`` (the TOF then starts at the source pulse, as the raw TOF of measurements at short-pulse sources such as ISIS or CSNS, which are not corrected for the emission time either; the emission time gives the TOF resolution and a small wavelength offset, the same in the simulation and the measurement) or ``--t0_fixed``.
 * Long-pulse sources (ESS) need the time of flight from the arrival time with a lookup table (distance × arrival time), as in the ESS reduction software; this is not implemented. See ``TODO.md``.
 
+.. _tof_frames_section:
+
+**TOF frames.** The McStas simulation is one source pulse, and the simulated TOF is the time since that pulse,
+unbounded. A data acquisition records the time since the last T0 in a window of one frame period: at a 25 Hz source
+40 ms, with frame skipping (choppers passing every second pulse) 80 ms. A neutron that arrives after the end of the
+window is recorded at the start of the next one (frame overlap). ``--tof_frame_period`` (and ``--tof_frame_start``, the
+start of the window after T0, e.g. the detector delay of the CSNS data acquisition) folds the simulated TOF into the
+window, :math:`t \to t_\mathrm{start} + ((t - t_\mathrm{start}) \bmod T)`, which is the steady state of a pulse
+train (every pulse with the same arrival-time distribution); the events of the output file and the TOF histograms of
+``mg_fit`` are folded, and the window is recorded in the output (``instrument/tof_frame_start``,
+``tof_frame_period``). The simulated intensity stays per source pulse of the McStas model (with frame skipping the
+rate of the model is the one of the pulses that pass). Example: CSNS VSANS D3 in the 2.2–11.2 Å frame-skipping setting
+records 16.733–96.733 ms after T0 (the ``time_of_flight`` edges of the measured file):
+``--tof_frame_period 80 --tof_frame_start 16.733``; this band arrives at 18.6–94.8 ms, inside the window, so nothing is
+folded, but neutrons outside the band (e.g. leaking through the choppers) land where the measurement records them.
+Without the options nothing is folded (as before).
+
 .. _wfm_mode_section:
 
 In Wavelength Frame Multiplication mode (``--wfm``) the mean is taken only over the sub-pulse containing the selected wavelength, from the ``wfm_t0_monitor_name`` monitor at the WFM choppers (the virtual source), and the flight path used to calculate the wavelength is shortened by ``wfm_virtual_source_distance``, because the corrected TOF refers to the virtual source. The sub-pulse TOF limits are hard-coded for SAGA: the sub-pulses overlap in wavelength, so the TOF spectrum of one wavelength bin can contain two sub-pulses and the right one has to be selected; a general solution needs the chopper settings (see ``TODO.md``).
@@ -189,7 +206,7 @@ Specific tasks are handled by dedicated modules under ``src/mcstas_gisans/``:
 6. Testing
 ----------
 
-Run the tests with ``pytest`` from the repository root (``pytest`` is not part of ``conda.yml``: install it with ``pip install pytest``; the regression tests call ``mg_run``/``mg_fit``, which must be on the ``PATH``). Besides unit tests of the individual modules, ``tests/test_physics_invariants.py`` checks physical properties that do not depend on the implementation, for all sample orientations: gravity pulls neutrons down in the laboratory, the unscattered beam is at :math:`Q = 0` and the specular reflection at :math:`Q_z = 2k\sin\alpha`, detector images and simulated hits use the same orientation convention. The regression tests (``test_d22_regression.py``, ``test_fit_masked_single_eval.py``) run seeded simulations of the D22 paper data and check the loss against the measurement. Slow end-to-end tests (minutes; e.g. ``test_fit_end_to_end.py``: a real differential-evolution fit, continued with a larger ``--max_evals``, must equal the uninterrupted fit) are skipped by default; run them with ``pytest -m slow``, everything with ``pytest -m "slow or not slow"``. Run the suite in the environment of every supported BornAgain version you use (e.g. 23 and 24): some failures only show with one version.
+Run the tests with ``pytest`` from the repository root (``pytest`` is not part of ``conda.yml``: install it with ``pip install pytest``; the regression tests call ``mg_run``/``mg_fit``, which must be on the ``PATH``). Besides unit tests of the individual modules, ``tests/test_physics_invariants.py`` checks physical properties that do not depend on the implementation, for all sample orientations: gravity pulls neutrons down in the laboratory, the unscattered beam is at :math:`Q = 0` and the specular reflection at :math:`Q_z = 2k\sin\alpha`, detector images and simulated hits use the same orientation convention. The regression tests (``test_d22_regression.py``, ``test_fit_masked_single_eval.py``) run seeded simulations of the D22 paper data and check the loss against the measurement. Slow end-to-end tests (minutes; e.g. ``test_fit_end_to_end.py``: a real differential-evolution fit, continued with a larger ``--max_evals``, must equal the uninterrupted fit) are skipped by default; run them with ``pytest -m slow``, everything with ``pytest -m "slow or not slow"``. Regression tests on data that cannot be published yet (``test_private_regression.py``) read their cases (``mg_fit`` command lines with the pinned losses) from the directory given by the environment variable ``MCSTAS_GISANS_PRIVATE_TESTS`` (a file ``regression_cases.json``, described in the test's docstring); without it they are reported as skipped, with the reason (``pytest`` prints the reasons of all skipped tests). Run the suite in the environment of every supported BornAgain version you use (e.g. 23 and 24): some failures only show with one version.
 
 7. Output and logging
 ---------------------
@@ -206,5 +223,5 @@ apart. When the package is used as a library, it logs nothing until the program 
 8. BornAgain Compatibility
 ---------------------------
 
-``mcstas_gisans`` is mainly developed and tested with **BornAgain 23.0**, and works with BornAgain 21 to 24; which built-in sample models are available with which version, and the differences of BornAgain 24, are listed in :doc:`installation_and_usage`. The sample models are kept in BornAgain version folders (see :doc:`custom_sample`). ``mcstas_gisans`` uses average materials by default and always sets the option explicitly, so the results do not depend on the BornAgain default (on in BornAgain 24, off in 21 to 23).
+``mcstas_gisans`` is mainly developed and tested with **BornAgain 23.0**, and works with BornAgain 21 to 25; which built-in sample models are available with which version, and the differences of BornAgain 24, are listed in :doc:`installation_and_usage`. The sample models are kept in BornAgain version folders (see :doc:`custom_sample`). ``mcstas_gisans`` uses average materials by default and always sets the option explicitly, so the results do not depend on the BornAgain default (on in BornAgain 24, off in 21 to 23).
 *(Note: individual custom sample models defined in the ``bornagain_samples/`` directory may require minor syntax adjustments depending on the specific BornAgain version being used, due to deprecations in BornAgain's Python API across versions — the built-in models have one implementation per BornAgain API in version folders, each tested with declared BornAgain versions, see :doc:`custom_sample`. See :doc:`installation_and_usage` for how to select a BornAgain version.)*

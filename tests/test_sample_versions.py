@@ -107,6 +107,7 @@ def test_reference_results_with_the_installed_bornagain(name):
     if folder not in REFERENCES.get(name, {}):
         pytest.skip(f'no reference results for {folder}/{name}.py')
     reference = REFERENCES[name][folder]
+    reference = reference.get('newer', {}).get(str(bornagain_major_version()), reference)
     module = Sample(0.1, 0.1, name, None).get_module()
     assert simulate(module, True) == pytest.approx(reference['avg_materials'], rel=1e-6)
     assert simulate(module, False) == pytest.approx(reference['plain'], rel=1e-6)

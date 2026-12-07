@@ -10,7 +10,7 @@ at Qy = 2 pi n / period (n = +-1: 0.0452 1/nm for 139 nm).
 """
 
 # BornAgain versions this implementation is tested with (first, last major version); see Sample in sample.py
-BORNAGAIN_VERSIONS = (24, 24)
+BORNAGAIN_VERSIONS = (24, 25)
 
 import math
 

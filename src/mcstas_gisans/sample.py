@@ -8,6 +8,7 @@ import logging
 import ast
 import os
 import re
+import sys
 from pathlib import Path
 from importlib import import_module, util
 from typing import Dict, List, Optional, Tuple
@@ -20,7 +21,11 @@ BUILTIN_SAMPLE_DIR = 'bornagain_samples'
 # the files are written for), see bornagain_samples/README.md. A file that declares the major versions it is tested
 # with, BORNAGAIN_VERSIONS = (first, last), is only used with a BornAgain version in that range (no silent fallback
 # to an implementation that was not tested with the running version); a file without it is used with any version.
-# Files directly in bornagain_samples/ (e.g. the user's private *_local models) are not version-checked.
+# Files directly in a models folder are not version-checked.
+# A model directory of the user (--model_dir, default: the environment variable MCSTAS_GISANS_MODEL_DIR; e.g. private
+# models kept in their own repository) is searched after the built-in models, with the same layout (version folders
+# ba<N>/ and files directly in it). A name found in both is an error.
+MODEL_DIR_ENV = 'MCSTAS_GISANS_MODEL_DIR'
 _UNTESTED_WARNED = set()  # (model, folder) already warned about in this process
 VERSION_DIR = re.compile(r'^ba(\d+)$')
 
@@ -61,6 +66,47 @@ def builtin_implementations(models_dir: Optional[str] = None) -> Dict[str, List[
     for implementations in result.values():
         implementations.sort(key=lambda impl: int(VERSION_DIR.match(impl[1]).group(1)))
     return result
+
+
+def unversioned_models(models_dir: str) -> List[str]:
+    """Model files directly in models_dir (not version-checked)."""
+    if not models_dir or not os.path.isdir(models_dir):
+        return []
+    return sorted(Path(f).stem for f in os.listdir(models_dir) if f.endswith('.py') and f != '__init__.py')
+
+
+def resolve_model_dir(model_dir: Optional[str] = None) -> Optional[str]:
+    """The user's model directory: model_dir, else the environment variable MCSTAS_GISANS_MODEL_DIR, else None."""
+    model_dir = model_dir or os.environ.get(MODEL_DIR_ENV) or None
+    if model_dir is None:
+        return None
+    model_dir = os.path.abspath(os.path.expanduser(model_dir))
+    if not os.path.isdir(model_dir):
+        raise ValueError(f"The model directory {model_dir} (--model_dir or {MODEL_DIR_ENV}) does not exist.")
+    return model_dir
+
+
+def model_dir_from_argv(argv: Optional[List[str]] = None) -> Optional[str]:
+    """--model_dir of a command line (before it is parsed, for the list of models in the --help text), else the
+    environment variable; None if neither is given or the directory does not exist."""
+    argv = sys.argv[1:] if argv is None else argv
+    value = None
+    for i, arg in enumerate(argv):
+        if arg == '--model_dir' and i + 1 < len(argv):
+            value = argv[i + 1]
+        elif arg.startswith('--model_dir='):
+            value = arg.split('=', 1)[1]
+    try:
+        return resolve_model_dir(value)
+    except ValueError:
+        return None
+
+
+def describe_models(models_dir: str) -> List[str]:
+    """'name (BornAgain 22-23, 24)' for every version-folder model of models_dir, and its unversioned model files."""
+    described = [f"{name} (BornAgain {', '.join(_span(versions) for versions, _ in impls)})"
+                 for name, impls in sorted(builtin_implementations(models_dir).items())]
+    return described + unversioned_models(models_dir)
 
 
 def _span(versions):
@@ -113,10 +159,15 @@ class Sample:
     allow_untested_bornagain_version : bool
         Use an implementation of a built-in model that is not tested with the installed BornAgain version
         (the newest one for an older version) instead of stopping with an error.
+    model_dir : str or None
+        The user's model directory (--model_dir; None: the environment variable MCSTAS_GISANS_MODEL_DIR, if set),
+        searched after the built-in models, with the same layout.
     """
-    def __init__(self, size_y, size_x, sim_module_name, sample_arguments, allow_untested_bornagain_version=False):
+    def __init__(self, size_y, size_x, sim_module_name, sample_arguments, allow_untested_bornagain_version=False,
+                 model_dir=None):
         self.sim_module_name = sim_module_name
         self.allow_untested_bornagain_version = allow_untested_bornagain_version
+        self.model_dir = resolve_model_dir(model_dir)
         self.get_module = self._resolve_sample_source()
 
         self.size_y = size_y
@@ -162,29 +213,18 @@ class Sample:
         return os.path.join(script_dir, BUILTIN_SAMPLE_DIR)
 
     @staticmethod
-    def _unversioned_models():
-        """Model files directly in bornagain_samples/ (not version-checked)."""
-        models_dir = Sample.get_models_dir()
-        if not os.path.isdir(models_dir):
-            return []
-        return sorted(Path(f).stem for f in os.listdir(models_dir) if f.endswith('.py') and f != '__init__.py')
-
-    @staticmethod
     def list_builtin_samples(major: Optional[int] = None):
         """Built-in sample models (without .py) with an implementation tested with BornAgain `major` (default:
-        the installed version), and the model files directly in bornagain_samples/ except the private ``*_local`` ones."""
+        the installed version), and the model files directly in bornagain_samples/."""
         major = bornagain_major_version() if major is None else major
         tested = [name for name, impls in builtin_implementations().items()
                   if any(versions is None or versions[0] <= major <= versions[1] for versions, _ in impls)]
-        unversioned = [name for name in Sample._unversioned_models() if '_local' not in name]  # git-ignored private models
-        return sorted(set(tested) | set(unversioned))
+        return sorted(set(tested) | set(unversioned_models(Sample.get_models_dir())))
 
     @staticmethod
     def describe_builtin_samples():
-        """'name (BornAgain 22-23, 24)' for every version-folder model, and the unversioned model files."""
-        described = [f"{name} (BornAgain {', '.join(_span(versions) for versions, _ in impls)})"
-                     for name, impls in sorted(builtin_implementations().items())]
-        return described + [name for name in Sample._unversioned_models() if '_local' not in name]
+        """'name (BornAgain 22-23, 24)' for every built-in version-folder model, and the unversioned model files."""
+        return describe_models(Sample.get_models_dir())
 
     def parse_sample_arguments(self, sample_arguments):
         """Parse the sample_arguments string into keyword arguments."""
@@ -245,28 +285,37 @@ class Sample:
             self._local_path = path
             return self._get_local_sample_module
 
-        # Built-in model in a version folder: the implementation tested with the installed BornAgain version
-        implementations = builtin_implementations().get(name)
+        builtin_dir = self.get_models_dir()
+        in_builtin = name in builtin_implementations(builtin_dir) or name in unversioned_models(builtin_dir)
+        in_user = self.model_dir is not None and (name in builtin_implementations(self.model_dir)
+                                                  or name in unversioned_models(self.model_dir))
+        if in_builtin and in_user:
+            raise ValueError(f"The sample model '{name}' is both a built-in model and a model in {self.model_dir} "
+                             f"(--model_dir): rename the one in the model directory.")
+        if not (in_builtin or in_user):
+            where = f" or in the model directory {self.model_dir}" if self.model_dir else ""
+            raise ValueError(f"Sample model '{name}' not found as a local file, a built-in model{where}.\n"
+                             f"To see the models, run with '--help' (with --model_dir DIR for the models in DIR).")
+        models_dir = builtin_dir if in_builtin else self.model_dir
+
+        # A model in a version folder: the implementation tested with the installed BornAgain version
+        implementations = builtin_implementations(models_dir).get(name)
         if implementations:
             major = bornagain_major_version()
             folder, tested = select_implementation(name, implementations, major, self.allow_untested_bornagain_version)
             if not tested and (name, folder) not in _UNTESTED_WARNED:
                 _UNTESTED_WARNED.add((name, folder))
-                logger.warning(f"WARNING: the built-in sample model '{name}' is not tested with BornAgain {major}; using its "
-                               f"implementation in {BUILTIN_SAMPLE_DIR}/{folder}/ (--allow_untested_bornagain_version). Its "
-                               f"results may be wrong.")
-            self._builtin_module = f".{BUILTIN_SAMPLE_DIR}.{folder}.{name}"
+                logger.warning(f"WARNING: the sample model '{name}' is not tested with BornAgain {major}; using its "
+                               f"implementation in {os.path.join(models_dir, folder)}/ "
+                               f"(--allow_untested_bornagain_version). Its results may be wrong.")
+            relative = (folder, name)
+        else:  # a model file directly in the models folder (not version-checked)
+            relative = (name,)
+        if in_builtin:
+            self._builtin_module = '.' + '.'.join((BUILTIN_SAMPLE_DIR,) + relative)
             return self._get_builtin_sample_module
-
-        # A model file directly in bornagain_samples/ (not version-checked)
-        if name in self._unversioned_models():
-            self._builtin_module = f".{BUILTIN_SAMPLE_DIR}.{name}"
-            return self._get_builtin_sample_module
-
-        raise ValueError(
-            f"Sample model '{name}' not found as a local file or built-in model.\n"
-            f"To see built-in models, run with '--help'."
-        )
+        self._local_path = Path(os.path.join(self.model_dir, *relative) + '.py')
+        return self._get_local_sample_module
 
     def _get_local_sample_module(self):
         """Load the user-defined sample model from a local file."""

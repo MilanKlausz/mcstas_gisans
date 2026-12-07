@@ -17,7 +17,7 @@ requires-python = ">=3.11.0,<3.13.0"
 dependencies = [
   "numpy>=1.0",
   "mcpl",
-  "bornagain>=21.0,<25",
+  "bornagain>=21.0,<26",
   "scipp",
   "scippneutron",
   "h5py",
@@ -44,7 +44,6 @@ build-backend = "setuptools.build_meta"
 [project.scripts]
 mg_run = "mcstas_gisans.run:main"
 mg_plot = "mcstas_gisans.plot:main"
-mg_fit_monitor = "mcstas_gisans.fit_monitor:main"
 mg_beam_centre_correction = "mcstas_gisans.beam_centre_correction:main"
 mg_fit = "mcstas_gisans.fit:main"
 mg_cluster_worker = "mcstas_gisans.cluster:worker_main"
@@ -57,5 +56,8 @@ mg_cluster_worker = "mcstas_gisans.cluster:worker_main"
 testpaths = ["tests"]
 norecursedirs = ["tmp", "doc", "examples", "data", "resources", ".*", "*_local*", "build", "dist"]
 # slow end-to-end tests (minutes): run with `pytest -m slow` (or `-m "slow or not slow"` for everything)
-markers = ["slow: end-to-end runs of minutes (e.g. a real differential-evolution fit and its continuation)"]
-addopts = "-m 'not slow'"
+markers = [
+    "slow: end-to-end runs of minutes (e.g. a real differential-evolution fit and its continuation)",
+    "private: regression tests on unpublished data: run when MCSTAS_GISANS_PRIVATE_TESTS is set, otherwise SKIPPED with the reason",
+]
+addopts = "-m 'not slow' -rs"

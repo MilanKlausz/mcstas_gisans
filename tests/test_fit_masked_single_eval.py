@@ -68,7 +68,10 @@ def test_single_eval_fit_with_specular_mask(tmp_path):
     # mg_beam_centre_correction, D22 detector resolution 7 mm along the tubes; 3.2880 with 4 mm, 3.2862 with the
     # previous offset 0.290852 -0.016066 and 4 mm); printed with 4 decimals.
     # The physical checks (intensity scale, alignment) are in test_d22_regression.py.
-    assert deviance == pytest.approx(3.2731, abs=2e-4)
+    # BornAgain 25 corrected the waves through the substrate (#1475, #1477): the intensity below the horizon, inside
+    # the compared region of the vertical sample, changes
+    from mcstas_gisans.sample import bornagain_major_version
+    assert deviance == pytest.approx(3.2396 if bornagain_major_version() >= 25 else 3.2731, abs=2e-4)
 
 
 def test_specular_box_mask_excludes_the_specular_peak(monkeypatch):

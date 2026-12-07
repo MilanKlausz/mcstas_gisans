@@ -185,6 +185,9 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
     # so that mg_plot / mg_fit can rebuild exactly the same Instrument from the file.
     instrument_metadata['no_gravity'] = sc.scalar(bool(params.get('no_gravity', inst.no_gravity)))
     instrument_metadata['wfm'] = sc.scalar(bool(params.get('wfm', False)))
+    if params.get('tof_frame') is not None:  # the simulated TOF is folded into this window (--tof_frame_period)
+        instrument_metadata['tof_frame_start'] = sc.scalar(params['tof_frame'][0], unit='s')
+        instrument_metadata['tof_frame_period'] = sc.scalar(params['tof_frame'][1], unit='s')
     if params.get('instrument_params') is not None:
         resolved = dict(params['instrument_params'])
         resolved['beam_angle'] = inst.beam_angle

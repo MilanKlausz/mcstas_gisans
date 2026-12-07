@@ -4,16 +4,13 @@ Create and run argparse command line interface for the run script
 import logging
 import argparse
 from .cli_common import DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
-from typing import List
 
 from .instrument_defaults import instrument_defaults, required_keys_for_wfm, set_instrument_parameters
-from .sample import Sample
+from .sample import MODEL_DIR_ENV, Sample, describe_models, model_dir_from_argv
 
 logger = logging.getLogger(__name__)
 
 
-builtin_samples: List[str] = Sample.describe_builtin_samples()
-builtin_str: str = ', '.join(builtin_samples)
 DEFAULT_OUTGOING_DIRECTIONS: int = 20
 # Sampling presets: target number of rays a detector pixel collects over the run, counted with the effective number of
 # neutrons for their weights (noise of the direction sampling about 1.3/sqrt(rays) per pixel: 13%, 3%, 1.3%)
@@ -68,7 +65,12 @@ def create_argparser() -> argparse.ArgumentParser:
     outputGroup.add_argument('--temp_read_chunk_size', type=int, default=1000000, help='Chunk size for reading temporary intermediate files at the end of the simulation (default: 1000000)')
 
     sampleGroup = parser.add_argument_group('Sample', 'Sample related parameters and options.')
-    sampleGroup.add_argument('--model', default="silica_100nm_air", help=(f"BornAgain model to use. Can be: the name of a built-in model (e.g. 'silica_100nm_air'), or a path to custom a Python file defining a sample model. Built-in models (and the BornAgain major versions they are tested with): {builtin_str}"))
+    builtin_str = ', '.join(Sample.describe_builtin_samples())
+    user_dir = model_dir_from_argv()
+    user_str = (f" Models in {user_dir}: {', '.join(describe_models(user_dir)) or 'none'}." if user_dir else
+                " The models of a model directory are listed when it is given (--model_dir DIR -h).")
+    sampleGroup.add_argument('--model', default="silica_100nm_air", help=(f"BornAgain model to use. Can be: the name of a built-in model (e.g. 'silica_100nm_air'), the name of a model in the model directory (--model_dir), or a path to a Python file defining a sample model. Built-in models (and the BornAgain major versions they are tested with): {builtin_str}.{user_str}"))
+    sampleGroup.add_argument('--model_dir', default=None, help=f"A directory of the user's sample models (e.g. private models kept in their own repository), searched after the built-in models; the same layout as the built-in models: version folders ba<N>/ (see the custom sample tutorial) and/or model files directly in it. Default: the environment variable {MODEL_DIR_ENV}, if set. A model name found both among the built-in models and in the directory is an error.")
     sampleGroup.add_argument('--allow_untested_bornagain_version', default=False, action='store_true', help='Use a built-in sample model also if it has no implementation for the installed BornAgain version (all its implementations declare other BORNAGAIN_VERSIONS) (the implementation for the newest older version is used, with a warning; its results may be wrong). Without this option such a model stops the run with an error. The tested versions of each built-in model are listed with --model.')
     sampleGroup.add_argument('--sample_arguments', help='Input arguments of the sample model in format: "arg1=value1;arg2=value2"')
     sampleGroup.add_argument('--sample_orientation', default=1, choices=[0,1,2], type=int, help='Orientation of the sample, by the direction of its surface normal (looking along the beam): 1 - horizontal sample, normal up (reflection goes up); 0 - vertical sample, normal pointing right (reflection goes right, towards lower raw detector x index); 2 - vertical sample, normal pointing left (reflection goes left, towards higher raw detector x index).')
@@ -97,6 +99,10 @@ def create_argparser() -> argparse.ArgumentParser:
     t0correctionGroup.add_argument('--wfm', default=False, action='store_true', help='Wavelength Frame Multiplication (WFM) mode.')
     t0correctionGroup.add_argument('--no_t0_correction', action='store_true', help='Disable t0 correction. (Allows using McStas simulations which lack the supported monitors.)')
     t0correctionGroup.add_argument('--t0_correction_figure', default=None, choices=['show', 'png', 'pdf'], help='Show or save the figure of the t0 correction and exit without doing the simulation. Only works with McStas monitor fitting.')
+
+    frameGroup = parser.add_argument_group('TOF frames', 'How the data acquisition records the time of flight (TOF instruments). By default the simulated TOF is the time since the source pulse of the McStas simulation (one pulse), unbounded. A measurement records the time since the last T0 (start of a frame) within a window of one frame period: neutrons arriving after the end of the window appear at the start of the next one (frame overlap; with frame skipping, choppers pass every second pulse and the frame period is two source periods). --tof_frame_period folds the simulated TOF into that window, which reproduces the steady state of the pulse train: start + ((t - start) mod period). Neutrons inside the window are unchanged.')
+    frameGroup.add_argument('--tof_frame_period', type=float, default=None, help='Length of the recorded TOF window (the frame period) [ms]: 1000 / source frequency, times 2 with frame skipping (e.g. CSNS 25 Hz: 40, frame skipping: 80; ISIS TS2 10 Hz: 100). The simulated TOF is folded into [--tof_frame_start, --tof_frame_start + period). Default: no folding.')
+    frameGroup.add_argument('--tof_frame_start', type=float, default=0.0, help='Start of the recorded TOF window after T0 [ms] (default 0), e.g. the detector delay of the CSNS data acquisition (the first time_of_flight edge of the measured file; CSNS VSANS D3: 16.733 ms in the 2.2-11.2 A frame-skipping setting). Only with --tof_frame_period.')
 
     instrumentGroup = parser.add_argument_group('Instrument overrides', 'Override default parameters for the selected instrument.')
     instrumentGroup.add_argument('--instrument_nominal_source_sample_distance', type=float, help='Override nominal source to sample distance. [m]')
@@ -140,6 +146,10 @@ def parse_args(parser: argparse.ArgumentParser) -> argparse.Namespace:
         parser.error("Cannot specify --sampling together with --rays_per_pixel")
     if (args.sampling is not None or args.rays_per_pixel is not None) and has_explicit_directions:
         parser.error("Cannot specify --sampling or --rays_per_pixel together with --outgoing_directions, --outgoing_directions_horizontal or --outgoing_directions_vertical")
+    if args.tof_frame_period is not None and args.tof_frame_period <= 0:
+        parser.error("--tof_frame_period must be positive [ms]")
+    if args.tof_frame_period is None and args.tof_frame_start != 0.0:
+        parser.error("--tof_frame_start is the start of the window of --tof_frame_period: give both")
     if args.rays_per_pixel is not None and args.rays_per_pixel <= 0:
         parser.error("--rays_per_pixel must be positive")
     if (args.outgoing_directions_horizontal is not None) != (args.outgoing_directions_vertical is not None):

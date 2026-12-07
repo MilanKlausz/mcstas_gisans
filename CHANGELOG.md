@@ -13,6 +13,19 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `--model_dir DIR` (`mg_run`, `mg_fit`; default: the environment variable `MCSTAS_GISANS_MODEL_DIR`): a directory of
+  the user's sample models outside the package (e.g. private models in their own repository), searched by name after
+  the built-in models, with their layout (version folders `ba<N>/`, files directly in it); `--model_dir DIR -h` lists
+  its models. A name that is both a built-in model and a model in the directory is an error. The directory is not part
+  of the fit settings (a fit can be continued with the directory elsewhere).
+- `--tof_frame_period MS` and `--tof_frame_start MS` (`mg_run`, `mg_fit`, TOF instruments): the simulated time since
+  the pulse is folded into the window the data acquisition records (frame overlap, frame skipping: e.g. CSNS 25 Hz with
+  frame skipping, `--tof_frame_period 80 --tof_frame_start 16.733` for VSANS D3 at 2.2-11.2 A); the window is recorded
+  in the output.
+- Regression tests on unpublished data (`tests/test_private_regression.py`): `mg_fit` command lines with pinned losses
+  read from the directory given by `MCSTAS_GISANS_PRIVATE_TESTS`; without it the test is reported as skipped (pytest
+  now prints the reasons of skipped tests).
+- GitHub workflow `tests.yml`: the test suite and the documentation build on every push and pull request.
 - `mg_beam_centre_correction --json` records the geometry the offset was found with (instrument, beam angle, sample
   orientation, sample-detector distance, detector size and pixels); `mg_run`, `mg_fit` and `mg_plot` warn when the
   JSON file is given as the detector centre offset of a run with another geometry.
@@ -338,11 +351,16 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   reflection and transmission use the effective refractive index of layers with
   particles); `--no_use_avg_materials` switches it off (the previous default, and
   the default of BornAgain 21-23). All fit scripts used the option already.
-- **Dependencies**: BornAgain 21 to 24 (`bornagain>=21.0,<25`; 23.0 is the default in
+- **Dependencies**: BornAgain 21 to 25 (`bornagain>=21.0,<26`; 23.0 is the default in
   `conda.yml`; not every built-in sample model is available with every version: all with
   22 and 23, the `ba21/` models with 21, `silica_100nm_air` and the liquid-surface models
-  with 24, with the same results as 23 with average materials; BornAgain 21 needs
-  `numpy<2`; PyPI provides Linux wheels of 23 and 24, on macOS only of 21, otherwise a
+  with 24 and 25, with the same results as 23 with average materials; BornAgain 25
+  corrects the waves through the substrate (its issues #1475, #1477): the intensity
+  scattered below the sample horizon changes, and so does that of particles inside a lower
+  layer without average materials (the D22 silica regression test, whose vertical sample
+  scatters into the silicon, has a BornAgain 25 reference); the masks of skipped outgoing
+  directions use BornAgain 25's bitmap masks; BornAgain 21 needs
+  `numpy<2`; PyPI provides Linux wheels of 23 to 25, on macOS only of 21, otherwise a
   locally built wheel is needed, see `INSTALL.md`);
   NumPy 2 is supported. scipp, scippneutron, h5py, matplotlib
   and scipy are required.
@@ -411,6 +429,8 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   template, cluster); TOF figures use a SAGA simulation.
 
 ### Removed
+- The `mg_fit_monitor` command (the Gaussian fit of a McStas TOF monitor). The code stays: `mg_run` uses it for the
+  TOF filtering and the t0 correction, and it still runs as `python -m mcstas_gisans.fit_monitor`.
 - `load_scipp_file`: the branch for a "custom TOF event format" (top-level `detector_id`/`tof`/`weight`), which no
   version of `mg_run` wrote.
 - `mg_run`: `--raw_output`, `--quick_plot`, `--bins`, `--x_range`,

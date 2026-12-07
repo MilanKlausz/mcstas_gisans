@@ -316,8 +316,9 @@ def test_auto_windows_parallel_is_identical_to_sequential(monkeypatch):
 # --- directions aimed only at masked pixels are not simulated (BornAgain detector masks) ---
 
 def test_skipped_direction_rectangles_mask_exactly_those_bins():
-    """The rectangles of _skipped_direction_rectangles mask exactly the chosen bins of a jittered BornAgain grid:
-    those bins are 0, every other bin is the same as without masks."""
+    """The mask of get_simulation (rectangles of _skipped_direction_rectangles for BornAgain <= 24, a bitmap for 25)
+    masks exactly the chosen bins of a jittered BornAgain grid: those bins are 0, every other bin is the same as
+    without masks."""
     import bornagain as ba
     from bornagain import deg, angstrom
     from mcstas_gisans import run
@@ -332,12 +333,12 @@ def test_skipped_direction_rectangles_mask_exactly_those_bins():
     jitter_phi, jitter_alpha = run._grid_jitter(angle_range, n_h, n_v, rand_y, rand_z)
     alpha_f, phi_f = run._grid_centres(angle_range, n_h, n_v, jitter_phi, jitter_alpha)
     rectangles = run._skipped_direction_rectangles(skip, alpha_f, phi_f)
-    assert len(rectangles) < skip.sum()
+    assert len(rectangles) < skip.sum()   # (the form of the mask for BornAgain <= 24; 25 takes the bitmap)
     sample = get_sample()
     images = []
-    for rects in (None, rectangles):
+    for bins in (None, skip):
         sim = run.get_simulation(sample, n_h, n_v, angle_range, 6.0, 0.43, 1.0, rand_y, rand_z, [], [0, 0, 0], 1.0, 0.5,
-                                 masked_rectangles=rects)
+                                 skipped_bins=bins)
         sim.options().setNumberOfThreads(1)
         images.append(run.get_result_intensities(sim.simulate()).T)  # (phi, alpha) as the weights of run.py
     full, masked = images

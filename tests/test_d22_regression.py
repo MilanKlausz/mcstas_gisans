@@ -76,4 +76,15 @@ def test_d22_paper_comparison(tmp_path):
 # seed 3, BornAgain 23, detector offset 0.290838 -0.016061 of the current mg_beam_centre_correction, D22 detector
 # resolution 7 mm FWHM along the tubes (with 4 mm: 3.28820 / 7.33352; with the previous offset 0.290852 -0.016066 and
 # 4 mm: 3.28639 / 7.32431)
-REFERENCE = {'poisson_deviance': 3.27088, 'reduced_chi2': 7.39955}
+# BornAgain 21-24; BornAgain 25 corrected the waves through the substrate (#1475, #1477), which changes the
+# intensity scattered below the horizon (into the silicon of the vertical sample), inside the compared region
+REFERENCE_BY_VERSION = {24: {'poisson_deviance': 3.27088, 'reduced_chi2': 7.39955},
+                        25: {'poisson_deviance': 3.22397, 'reduced_chi2': 6.71477}}
+
+
+def _bornagain_major():
+    from mcstas_gisans.sample import bornagain_major_version
+    return bornagain_major_version()
+
+
+REFERENCE = REFERENCE_BY_VERSION[25 if _bornagain_major() >= 25 else 24]

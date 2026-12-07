@@ -8,12 +8,14 @@ built-in models are arranged by the BornAgain API they are written for:
 bornagain_samples/
     ba21/   models for BornAgain 21
     ba22/   models for BornAgain 22 and 23
-    ba24/   models for BornAgain 24
-    *.py    models used with any BornAgain version (e.g. your own models; not version-checked)
+    ba24/   models for BornAgain 24 and 25
+    *.py    models used with any BornAgain version (not version-checked)
 ```
 
 A folder is named after the **first** BornAgain version of its API, not after every version it supports. There is
 no `ba23/`, because BornAgain 23 uses the same API as 22: the models in `ba22/` are the ones for BornAgain 23.
+
+The same layout is used in a model directory of your own (`--model_dir`).
 
 ## Which file is used
 
@@ -41,13 +43,14 @@ Examples (`silica_100nm_air` exists in `ba21/`, `ba22/` and `ba24/`; `silica_air
 |---|---|---|
 | 21 | `ba21/` | `ba21/` |
 | 23 | `ba22/` | `ba22/` |
-| 24 | `ba24/` | error (or `ba22/` with `--allow_untested_bornagain_version`) |
-| 25 | error (or `ba24/` with the flag) | error (or `ba22/` with the flag) |
+| 24, 25 | `ba24/` | error (or `ba22/` with `--allow_untested_bornagain_version`) |
+| 26 | error (or `ba24/` with the flag) | error (or `ba22/` with the flag) |
 
 ## Adding a model
 
 - Put the file into the folder of the BornAgain API it is written for (`ba22/` for BornAgain 22 and 23, `ba24/` for
-  24), or directly into `bornagain_samples/` while trying it out.
+  24). Your own (e.g. private) models go into a model directory outside the package with the same layout
+  (`--model_dir`, or the environment variable `MCSTAS_GISANS_MODEL_DIR`; see the "Creating Custom Sample Models" page).
 - Stating `BORNAGAIN_VERSIONS` is suggested, but not required. Without it the model is used with every BornAgain
   version, which is convenient, but a future BornAgain may break it or change its results without notice.
 - An implementation of an existing model for another BornAgain API keeps the same file name.

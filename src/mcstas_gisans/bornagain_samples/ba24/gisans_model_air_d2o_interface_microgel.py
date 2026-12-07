@@ -18,7 +18,7 @@ Author: Nicolo Paracini (created on 1 May 2026).
 """
 
 # BornAgain versions this implementation is tested with (first, last major version); see Sample in sample.py
-BORNAGAIN_VERSIONS = (24, 24)
+BORNAGAIN_VERSIONS = (24, 25)
 
 import math
 

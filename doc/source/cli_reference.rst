@@ -63,14 +63,6 @@ mg_fit
 .. note::
    For more details on the ``--model`` argument and how to construct it, see the :doc:`custom_sample` tutorial. For ``--scan``, ``--nxs`` (including passing multiple files for segmented measurements), masking, joint/dual-sample fitting, and everything else about how ``mg_fit`` works, see :doc:`main_workflow`.
 
-mg_fit_monitor
---------------
-
-.. argparse::
-   :module: mcstas_gisans.fit_monitor_cli
-   :func: create_argparser
-   :prog: mg_fit_monitor
-
 mg_beam_centre_correction
 -------------------------
 

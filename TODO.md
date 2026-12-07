@@ -39,7 +39,7 @@ quickstart working directory) are done.
 * **TOF workflow and example.** Explain the roles of `--wavelength` (TOF filter centre, T0 wavelength, WFM sub-pulse),
   that by default only one TOF-FWHM window is kept (`--no_mcpl_filtering` for the full band), and the TOF units (ms,
   s, µs); store the T0 and the TOF limits in the `.h5`; add a small TOF example (SAGA/LoKI model with MCPL file and
-  `mccode.sim`); show `mg_fit_monitor` in use.
+  `mccode.sim`).
 * **Measured TOF NeXus data.** 3D (TOF) detector data are summed over time and converted to Q at a single wavelength
   with only a warning: physically wrong. Error out until TOF NeXus data are supported (event mode, ISIS spectra).
 * **`--wfm` sub-pulse limits** are hard-coded for SAGA and used for any instrument with the WFM keys, without a
