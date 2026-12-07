@@ -23,6 +23,7 @@ This framework facilitates the modelling and analysis of GISANS (Grazing Inciden
    replicating_measurements
    fitting_guide
    custom_sample
+   instrument_definition
    clusters
 
 .. toctree::

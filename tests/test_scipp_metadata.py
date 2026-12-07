@@ -20,6 +20,7 @@ def test_save_simulation_results_metadata():
         inst = MagicMock()
         inst.is_tof_instrument = False
         inst.detector = MagicMock()
+        inst.detector.centre_offset = [0.05, -0.02]
         inst.detector.direct_beam_centre_offset_x_nexus = 0.05
         inst.detector.direct_beam_centre_offset_y_nexus = -0.02
         inst.detector.sample_orientation = 0
@@ -158,6 +159,7 @@ def test_save_simulation_results_tof_metadata_and_variance():
         inst = MagicMock()
         inst.is_tof_instrument = True
         inst.detector = MagicMock()
+        inst.detector.centre_offset = [0.0, 0.0]
         inst.detector.direct_beam_centre_offset_x_nexus = 0.0
         inst.detector.direct_beam_centre_offset_y_nexus = 0.0
         inst.detector.sample_orientation = 1

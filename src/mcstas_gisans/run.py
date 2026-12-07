@@ -66,8 +66,12 @@ def _skipped_direction_rectangles(skip: np.ndarray, alpha_f: np.ndarray, phi_f: 
         j = k + 1
     return rectangles
 
-def _reach_table(keep_pixels: np.ndarray) -> np.ndarray:
-    """Summed-area table of the raw-pixel mask of the region (padded with a zero row and column)."""
+def _reach_table(keep_pixels: np.ndarray, detector: Any = None):
+    """Summed-area table of the raw-pixel mask of the region (padded with a zero row and column); for a detector of
+    banks (keep_pixels flat, n_pixels) a list with one table per bank."""
+    if detector is not None and not detector.single_panel:
+        keep = np.asarray(keep_pixels).reshape(-1)
+        return [_reach_table(keep[b.offset:b.offset + b.n_pixels].reshape(b.shape)) for b in detector.banks]
     table = np.zeros((keep_pixels.shape[0] + 1, keep_pixels.shape[1] + 1), dtype=np.int64)
     table[1:, 1:] = np.cumsum(np.cumsum(keep_pixels.astype(np.int64), axis=0), axis=1)
     return table
@@ -88,6 +92,8 @@ def directions_reaching_region(
     vx = v * np.cos(alpha_grid) * np.cos(phi_grid)
     vy = v * np.cos(alpha_grid) * np.sin(phi_grid)
     vz = v * np.sin(alpha_grid)
+    if not det.single_panel:
+        return _bank_directions_reaching_region(det, reach_table, x, y, z, vx, vy, vz)
     _, x_int, y_int, z_int = det.detector_plane_intersection(x, y, z, vx, vy, vz, instrument.sample_detector_distance)
     x_nexus, y_nexus, _ = det.coords.bornagain_to_nexus(x_int, y_int, z_int)
     margin_x = ANGLE_WINDOW_RESOLUTION_SIGMAS * det.sigma_x_nexus
@@ -107,6 +113,28 @@ def directions_reaching_region(
         b1 = np.clip(iy1[on_detector], 0, ny - 1).astype(int) + 1
         count = reach_table[a1, b1] - reach_table[a0, b1] - reach_table[a1, b0] + reach_table[a0, b0]
         reach[on_detector] = count > 0
+    return reach
+
+def _bank_directions_reaching_region(det: Any, reach_tables: List[np.ndarray], x, y, z, vx, vy, vz) -> np.ndarray:
+    """directions_reaching_region for a detector of banks: the unsmeared hit on its bank, widened by
+    ANGLE_WINDOW_RESOLUTION_SIGMAS sigma of the bank's resolution, touches a pixel of the region."""
+    _, point, bank_index = det.bank_hits(x, y, z, vx, vy, vz)
+    reach = np.zeros(vx.shape, dtype=bool)
+    for i, (bank, table) in enumerate(zip(det.banks, reach_tables)):
+        sel = bank_index == i
+        if not np.any(sel):
+            continue
+        u, w = bank.local(point[sel])
+        margin_u, margin_w = (ANGLE_WINDOW_RESOLUTION_SIGMAS * s for s in bank.sigma)
+        nx, ny = bank.shape
+        a0 = np.searchsorted(bank.x.upper, u - margin_u, side='right')       # first pixel ending after u - margin
+        a1 = np.searchsorted(bank.x.lower, u + margin_u, side='right')       # pixels starting before u + margin
+        b0 = np.searchsorted(bank.y.upper, w - margin_w, side='right')
+        b1 = np.searchsorted(bank.y.lower, w + margin_w, side='right')
+        ok = (a1 > a0) & (b1 > b0)
+        count = np.zeros(len(u), dtype=np.int64)
+        count[ok] = (table[a1[ok], b1[ok]] - table[a0[ok], b1[ok]] - table[a1[ok], b0[ok]] + table[a0[ok], b0[ok]])
+        reach[sel] = count > 0
     return reach
 
 def _grid_jitter(angle_range: List[float], n_horizontal: int, n_vertical: int, rand_y: float, rand_z: float) -> Tuple[float, float]:
@@ -294,25 +322,24 @@ def _calculate_nexus_hits(
     x: float, y: float, z: float, t: float,
     vx: np.ndarray, vy: np.ndarray, vz: np.ndarray,
     rng: np.random.RandomState
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Calculate the pixels hit on the detector given an array of outgoing velocity vectors.
+    The flat pixel indices (Detector.hit_pixels: bank offset + ix * ny + iy) hit by the outgoing velocity vectors,
+    whether they hit a pixel, and the sample-detector flight times.
     """
-    idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
-    return idx_x_nexus, idx_y_nexus, valid_mask, sd_tof
+    return instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
 
 def _update_non_tof_buffer(
-    valid_idx_x: np.ndarray,
-    valid_idx_y: np.ndarray,
+    valid_pixels: np.ndarray,
     valid_weights: np.ndarray,
     pixel_hist: np.ndarray,
     pixel_hist_weights_squared: np.ndarray
 ) -> None:
     """
-    Update the non-TOF histogram arrays.
+    Update the non-TOF histogram arrays (any shape, indexed by the flat pixel index).
     """
-    np.add.at(pixel_hist, (valid_idx_x, valid_idx_y), valid_weights)
-    np.add.at(pixel_hist_weights_squared, (valid_idx_x, valid_idx_y), valid_weights**2)
+    np.add.at(pixel_hist.reshape(-1), valid_pixels, valid_weights)
+    np.add.at(pixel_hist_weights_squared.reshape(-1), valid_pixels, valid_weights**2)
 
 def _update_tof_buffer(
     valid_weights: np.ndarray,
@@ -437,15 +464,15 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
         windows = neutron_angle_windows(window_region, particles, instrument) if window_region is not None else None
         # directions aimed only at pixels outside the region (raw-pixel mask) are masked in BornAgain (not computed)
         keep_pixels = params.get('direction_keep_pixels')
-        reach_table = _reach_table(keep_pixels) if keep_pixels is not None else None
+        reach_table = _reach_table(keep_pixels, instrument.detector) if keep_pixels is not None else None
         n_directions, n_skipped = 0, 0
 
         if not is_tof:
-            pixel_hist = np.zeros((instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus), dtype=np.float64)
-            pixel_hist_weights_squared = np.zeros((instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus), dtype=np.float64)
+            pixel_hist = np.zeros(instrument.detector.histogram_shape, dtype=np.float64)
+            pixel_hist_weights_squared = np.zeros(instrument.detector.histogram_shape, dtype=np.float64)
         elif tof_bin_edges is not None:
             tof_bin_edges = np.asarray(tof_bin_edges, dtype=np.float64)
-            tof_hist_shape = (instrument.detector.pixels_x_nexus * instrument.detector.pixels_y_nexus, len(tof_bin_edges) - 1)
+            tof_hist_shape = (instrument.detector.n_pixels, len(tof_bin_edges) - 1)
             tof_hist = np.zeros(tof_hist_shape, dtype=np.float64)
             tof_hist_weights_squared = np.zeros(tof_hist_shape, dtype=np.float64)
         else:
@@ -486,7 +513,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
 
             if sample.sample_missed(x, y, z, vz):
                 weights_pixel_combined = np.array([p])
-                idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = _calculate_nexus_hits(
+                pixel_index, valid_mask, sd_tof = _calculate_nexus_hits(
                     instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([vz]), rng
                 )
             else:
@@ -508,7 +535,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                 VY_grid = v * np.cos(alpha_grid_2d) * np.sin(phi_grid_2d)
                 VZ_grid = v * np.sin(alpha_grid_2d)
 
-                idx_x_nexus, idx_y_nexus, valid_mask, sd_tof = _calculate_nexus_hits(
+                pixel_index, valid_mask, sd_tof = _calculate_nexus_hits(
                     instrument, x, y, z, t, VX_grid.flatten(), VY_grid.flatten(), VZ_grid.flatten(), rng
                 )
 
@@ -526,18 +553,15 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                         ssim.options().setNumberOfThreads(bornagain_threads(params))
                     refl_fraction = np.array(ssim.simulate().flatVector())[0]
 
-                    idx_x_refl, idx_y_refl, valid_refl, sd_tof_refl = _calculate_nexus_hits(
+                    pixel_refl, valid_refl, sd_tof_refl = _calculate_nexus_hits(
                         instrument, x, y, z, t, np.array([vx]), np.array([vy]), np.array([-vz]), rng
                     )
-                    
-                    idx_y_list = [idx_y_nexus, idx_y_refl]
-                    idx_x_list = [idx_x_nexus, idx_x_refl]
+
                     valid_list = [valid_mask, valid_refl]
                     sd_tof_list = [sd_tof, sd_tof_refl]
                     weights_pixel = [weights, np.array([p * refl_fraction])]
 
-                    idx_y_nexus = np.concatenate(idx_y_list)
-                    idx_x_nexus = np.concatenate(idx_x_list)
+                    pixel_index = np.concatenate([pixel_index, pixel_refl])
                     valid_mask = np.concatenate(valid_list)
                     sd_tof = np.concatenate(sd_tof_list)
                     weights_pixel_combined = np.concatenate(weights_pixel)
@@ -545,16 +569,11 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
                     weights_pixel_combined = weights
 
             if np.any(valid_mask):
-                valid_idx_x = idx_x_nexus[valid_mask]
-                valid_idx_y = idx_y_nexus[valid_mask]
                 valid_weights = weights_pixel_combined[valid_mask]
-                detector_id = valid_idx_x * instrument.detector.pixels_y_nexus + valid_idx_y
+                detector_id = pixel_index[valid_mask]
 
                 if not is_tof:
-                    _update_non_tof_buffer(
-                        valid_idx_x, valid_idx_y, valid_weights,
-                        pixel_hist, pixel_hist_weights_squared
-                    )
+                    _update_non_tof_buffer(detector_id, valid_weights, pixel_hist, pixel_hist_weights_squared)
                 elif tof_hist is not None:
                     _update_tof_histogram(
                         detector_id, fold_into_frame(t + sd_tof[valid_mask], params.get('tof_frame')), valid_weights, tof_bin_edges,
@@ -783,8 +802,7 @@ class OrderedMerge:
 
     @staticmethod
     def _empty(params: Dict[str, Any]) -> Dict[str, Any]:
-        detector = params['instrument'].detector
-        shape = (detector.pixels_x_nexus, detector.pixels_y_nexus)
+        shape = params['instrument'].detector.histogram_shape
         result: Dict[str, Any] = {'pixelHist': np.zeros(shape), 'pixelHistWeightsSquared': np.zeros(shape),
                                   'directions': 0, 'directions_skipped': 0}
         if params['instrument'].is_tof_instrument:

@@ -78,7 +78,8 @@ def hit_raw_pixels(instrument, vx_lab, vy_lab, vz_lab):
     """Ray-trace lab-frame velocities (starting at the sample) to raw NeXus pixel indices."""
     vx, vy, vz = instrument.detector.coords.nexus_to_bornagain(vx_lab, vy_lab, vz_lab)
     zero = np.zeros_like(vx)
-    ix, iy, valid, tof = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx, vy, vz, np.random.RandomState(0))
+    pixel, valid, tof = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx, vy, vz, np.random.RandomState(0))
+    ix, iy = np.divmod(pixel, instrument.detector.pixels_y_nexus)
     return ix[valid], iy[valid], tof[valid]
 
 
@@ -192,7 +193,8 @@ def test_specular_maps_to_expected_qz_non_tof(orientation, wavelength):
     vy_ba = dy * v
     vz_ba = (np.sin(a) + dz) * v
     zero = np.zeros(n)
-    ix, iy, valid, _ = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx_ba, vy_ba, vz_ba, np.random.RandomState(0))
+    pixel, valid, _ = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx_ba, vy_ba, vz_ba, np.random.RandomState(0))
+    ix, iy = np.divmod(pixel, instrument.detector.pixels_y_nexus)
     qy, qz, dqy, dqz = mean_q_of_image(instrument, raw_image(instrument, ix[valid], iy[valid]), wavelength)
     qz_expected = 2 * (2 * np.pi / (wavelength * 0.1)) * np.sin(a)
     assert abs(qy) < 0.1 * dqy
@@ -208,7 +210,8 @@ def _tof_event_q(orientation, wavelength, alpha=0.0, launch_ba=None):
     else:
         vx, vy, vz = launch_ba
     zero = np.zeros_like(vx)
-    ix, iy, valid, sd_tof = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx, vy, vz, np.random.RandomState(0))
+    pixel, valid, sd_tof = instrument.calculate_pixel_hit(zero, zero, zero, zero, vx, vy, vz, np.random.RandomState(0))
+    ix, iy = np.divmod(pixel, instrument.detector.pixels_y_nexus)
     ix, iy, sd_tof = ix[valid], iy[valid], sd_tof[valid]
     det = instrument.detector
     positions = det.get_pixel_positions(instrument.sample_detector_distance)[ix * det.pixels_y_nexus + iy]

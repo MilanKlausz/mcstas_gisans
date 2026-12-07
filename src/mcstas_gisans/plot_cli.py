@@ -1,7 +1,7 @@
 
 import argparse
 from .coordinates import resolve_sample_normal_args
-from .instrument_defaults import instrument_defaults
+from .instrument_defaults import instrument_argument, instrument_defaults
 from .nexus_reader import NXS_FORMATS
 from .exposure import add_exposure_options, check_exposure_options
 from .cli_common import add_nxs_data_path_option, add_plot_range_options, add_q_bins_options, check_q_bins_options, DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
@@ -58,7 +58,7 @@ def create_argparser():
     storedDataParamGroup.add_argument('--wavelength', type=float, default=None, help = 'Wavelength in Angstrom used for the Q axes (monochromatic instruments) and the TOF binning range. Default: the selected wavelength stored in the simulation file, otherwise 6.0.')
 
     instrumentGroup = parser.add_argument_group('Instrument overrides', 'Override default parameters for the selected instrument.')
-    instrumentGroup.add_argument('-i', '--instrument', default=None, type=str.lower, choices=list(instrument_defaults.keys()), help = 'Instrument (from instrument_defaults.py). Default: the instrument stored in the simulation file, otherwise d22.')
+    instrumentGroup.add_argument('-i', '--instrument', default=None, type=instrument_argument, help = 'Instrument (from instrument_defaults.py). Default: the instrument stored in the simulation file, otherwise d22.')
     instrumentGroup.add_argument('--instrument_nominal_source_sample_distance', type=float, help='Override nominal source to sample distance. [m]')
     instrumentGroup.add_argument('--instrument_sample_detector_distance', type=float, help='Override sample to detector distance. [m]')
     instrumentGroup.add_argument('--instrument_detector_size', nargs=2, type=float, help='Override detector dimensions [size_x, size_y] in meters.')
@@ -73,7 +73,7 @@ def create_argparser():
 
     instrumentGroup.add_argument('--instrument_beam_declination_angle', type=float, default=None, help=argparse.SUPPRESS)  # removed, see parse_args
     nxsInstrumentGroup = parser.add_argument_group('NeXus Instrument overrides', 'Override parameters specifically for the NeXus instrument used to parse the measured data.')
-    nxsInstrumentGroup.add_argument('--nxs_instrument_name', type=str.lower, choices=list(instrument_defaults.keys()), help='NeXus instrument name. Defaults to the simulated instrument if not provided.')
+    nxsInstrumentGroup.add_argument('--nxs_instrument_name', type=instrument_argument, help='NeXus instrument name. Defaults to the simulated instrument if not provided.')
     nxsInstrumentGroup.add_argument('--nxs_sample_orientation', choices=[0,1,2], type=int, help = 'Orientation of the sample in the NeXus experiment (same codes as --sample_orientation). Defaults to the simulated sample orientation.')
     nxsInstrumentGroup.add_argument('--nxs_instrument_nominal_source_sample_distance', type=float, help='Override NeXus nominal source to sample distance. [m]')
     nxsInstrumentGroup.add_argument('--nxs_instrument_sample_detector_distance', type=float, help='Override NeXus sample to detector distance. [m]')

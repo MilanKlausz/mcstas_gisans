@@ -378,7 +378,7 @@ def test_ordered_merge_gives_the_same_sums_in_any_arrival_order():
     from types import SimpleNamespace
     from mcstas_gisans.run import OrderedMerge
     rng = np.random.default_rng(4)
-    detector = SimpleNamespace(pixels_x_nexus=7, pixels_y_nexus=5)
+    detector = SimpleNamespace(pixels_x_nexus=7, pixels_y_nexus=5, histogram_shape=(7, 5))
     params = {'instrument': SimpleNamespace(detector=detector, is_tof_instrument=True)}
     n_members, n_chunks = 2, 6
     chunks = [{'pixelHist': rng.random((7, 5)) * 10.0 ** rng.integers(-8, 8), 'pixelHistWeightsSquared': rng.random((7, 5)),

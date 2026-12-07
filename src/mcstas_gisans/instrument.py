@@ -80,7 +80,8 @@ class Instrument:
         self.beam_angle = float(instr_params.get('beam_angle', 0.0))
         sample_inclination = float(np.deg2rad(alpha_inc_deg + self.beam_angle))
         
-        self.detector = Detector(instr_params['detector'], sample_inclination, sample_orientation, no_gravity)
+        self.detector = Detector(instr_params['detector'], sample_inclination, sample_orientation, no_gravity,
+                                 float(instr_params['sample_detector_distance']))
 
         self.nominal_source_sample_distance = float(instr_params['nominal_source_sample_distance']) - (0.0 if not wfm else float(instr_params['wfm_virtual_source_distance']))
         self.sample_detector_distance = float(instr_params['sample_detector_distance'])
@@ -257,31 +258,14 @@ class Instrument:
         vy: Union[float, npt.NDArray],
         vz: Union[float, npt.NDArray],
         rng: np.random.RandomState
-    ) -> Tuple[Union[int, npt.NDArray], Union[int, npt.NDArray], Union[bool, npt.NDArray], Union[float, npt.NDArray]]:
+    ) -> Tuple[npt.NDArray, npt.NDArray, npt.NDArray]:
         """
-        Calculate physical detector pixel indices in raw NeXus frame for all outgoing rays.
-        All operations are vectorized. x, y, z, vx, vy, vz are in the BornAgain frame. rng: the random generator of the
-        detector resolution smearing (run.seed_particle_rng).
-
-        Parameters
-        ----------
-        x, y, z : float or ndarray
-            Position coordinates in BornAgain frame.
-        t : float or ndarray
-            Time.
-        vx, vy, vz : float or ndarray
-            Velocities in BornAgain frame.
-
-        Returns
-        -------
-        Tuple[int or ndarray, int or ndarray, bool or ndarray, float or ndarray]
-            (idx_x_nexus, idx_y_nexus, valid_mask, sample_detector_tof)
+        Flat pixel indices (Detector.hit_pixels: bank offset + ix * ny + iy; ix * ny + iy for the single panel) of the
+        outgoing rays (positions x, y, z and velocities vx, vy, vz in the BornAgain frame), whether they hit a pixel,
+        and the sample-detector flight times. rng: the random generator of the detector resolution smearing
+        (run.seed_particle_rng). t (the time at the sample) is not used.
         """
-        sample_detector_tof, x_int, y_int, z_int = self.detector.detector_plane_intersection(
-            x, y, z, vx, vy, vz, self.sample_detector_distance
-        )
-        idx_x, idx_y, mask = self.detector.calculate_pixel_hit(x_int, y_int, z_int, rng)
-        return idx_x, idx_y, mask, sample_detector_tof
+        return self.detector.hit_pixels(x, y, z, vx, vy, vz, rng)
 
     def get_q_pixel_limits(self, wavelength: Optional[float] = None) -> Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """

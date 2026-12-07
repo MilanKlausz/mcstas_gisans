@@ -26,6 +26,7 @@ Core Modules
    mcstas_gisans.fit_continue
    mcstas_gisans.cluster
    mcstas_gisans.instrument
+   mcstas_gisans.geometry
    mcstas_gisans.gisans_graph
    mcstas_gisans.sample
 

@@ -2,8 +2,11 @@
 """
 Instrument parameters used for data reduction
 """
+import argparse
 import copy
+import json
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -81,16 +84,26 @@ instrument_defaults = {
         'nominal_source_sample_distance' : 22.1077, #[m]
         'sample_detector_distance' : 11.5, #[m] D3 (fixed at 11.5 m in experiments)
         'tof_instrument' : True, # no mcpl_monitor_name / t0 monitor: use --no_mcpl_filtering and --no_t0_correction
-        'detector': { # ONE bank of D3 (He-3 tubes): D3 has only left and right banks of 500 x 1000 mm (Zuo et al.,
-            # J. Appl. Cryst. 2024), here the bank on the reflection side of a vertical sample (--sample_orientation 2,
-            # NeXus +x): 62 vertical 8 mm tubes x 250 pixels of 4 mm (pixel length along the tubes assumed),
-            # 8 mm FWHM resolution along the tubes. Inner edge 24 mm from the direct beam: the smallest scattering angle
-            # of the He-3 detectors, 0.12 deg, at 11.5 m (an estimate; the banks move apart, to about +-90 mm, when D4
-            # is used); centred on the beam height. Override with --instrument_detector_centre_offset (x = 0.248 + gap).
-            'size': [0.496, 1.0], #[m]
-            'direct_beam_centre_offset': [0.272, 0.0], #[m] 0.248 (half width) + 0.024 (gap)
-            'pixels': [62, 250],
-            'resolution': [0.0, 0.008] #fwhm[m]
+        # D3 (He-3 tubes): two banks, left and right of the beam, at 11.5 m (Zuo et al., J. Appl. Cryst. 2024), in the
+        # layout of the CSNS reduction script data_reduce_D3.py: per bank 64 vertical tubes (pitch 8.5 mm) in 4
+        # modules of 16 with 2 mm gaps (bank 550 mm wide), 250 pixels of 4 mm (pixel 0 at the bottom, checked on a
+        # direct beam); 6.4 mm between the banks (the script's -2 mm shift of the right bank included); module31
+        # (tubes 0-63) at -x, module32 at +x (the script's x sign assumed to be the NeXus one: unconfirmed). Pixel
+        # numbers of the CSNS files: 1311000001 + tube * 250 + pixel (module31), 1321000001 + ... (module32).
+        # direct_beam_centre_offset: the centre of the two banks relative to the beam, from the script's default beam
+        # centre (tube 66, pixel 124: x +24.45 mm, y -2 mm in the array); it is a per-run value (fits of direct beams
+        # gave tube ~65.7, pixel ~124.4). 8 mm FWHM along the tubes.
+        'detector': {
+            'direct_beam_centre_offset': [-0.02445, 0.002], #[m]
+            'pixels': [64, 250],
+            'pixel_size': [0.0085, 0.004], #[m]
+            'modules': [4, 1],
+            'module_gap': [0.002, 0.0], #[m]
+            'resolution': [0.0, 0.008], #fwhm[m]
+            'banks': {
+                'module31': {'centre': [-0.2782, 0.0], 'first_detector_number': 1311000001},
+                'module32': {'centre': [0.2782, 0.0], 'first_detector_number': 1321000001},
+            },
         },
     },
     'd22': { #ILL
@@ -171,6 +184,47 @@ _DETECTOR_OVERRIDE_KEYS = {
 }
 
 
+REQUIRED_INSTRUMENT_KEYS = ('nominal_source_sample_distance', 'sample_detector_distance', 'tof_instrument')
+
+
+def instrument_argument(value: str) -> str:
+    """argparse type of -i/--instrument: a built-in instrument name (any case) or an instrument definition file
+    (NAME.json, returned as an absolute path)."""
+    if value.lower() in instrument_defaults:
+        return value.lower()
+    if value.lower().endswith('.json'):
+        if not os.path.isfile(value):
+            raise argparse.ArgumentTypeError(f"instrument definition file {value} not found")
+        return os.path.abspath(value)
+    raise argparse.ArgumentTypeError(f"unknown instrument '{value}': give a built-in instrument "
+                                     f"({', '.join(instrument_defaults)}) or an instrument definition file NAME.json")
+
+
+def load_instrument_file(path: str) -> dict:
+    """
+    An instrument definition from a JSON file: the keys of an entry of instrument_defaults (at least
+    nominal_source_sample_distance, sample_detector_distance, tof_instrument; a 'detector' in one of the forms of
+    geometry.py), plus optionally "name" (default: the file name without .json). A relative 'nexus_geometry' path is
+    relative to the JSON file.
+    """
+    with open(path) as f:
+        try:
+            definition = json.load(f)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"instrument definition file {path}: not valid JSON ({error})") from None
+    if not isinstance(definition, dict):
+        raise ValueError(f"instrument definition file {path}: expected a JSON object with the instrument parameters")
+    missing = [key for key in REQUIRED_INSTRUMENT_KEYS if key not in definition]
+    if missing:
+        raise ValueError(f"instrument definition file {path}: missing {missing}")
+    name = definition.pop('name', os.path.splitext(os.path.basename(path))[0])
+    detector = definition.get('detector')
+    if isinstance(detector, dict) and isinstance(detector.get('nexus_geometry'), str):
+        detector['nexus_geometry'] = os.path.join(os.path.dirname(os.path.abspath(path)), detector['nexus_geometry'])
+    definition['definition_file'] = os.path.abspath(path)
+    return name, definition
+
+
 def resolve_instrument_parameters(instrument_name, args=None, prefix='instrument_', base=None):
     """
     Return a NEW, fully resolved instrument parameter dict: the built-in defaults of
@@ -179,9 +233,12 @@ def resolve_instrument_parameters(instrument_name, args=None, prefix='instrument
     The module-level instrument_defaults are never modified.
     """
     if base is None:
-        if instrument_name not in instrument_defaults:
+        if str(instrument_name).lower().endswith('.json'):
+            instrument_name, base = load_instrument_file(instrument_name)
+        elif instrument_name not in instrument_defaults:
             raise KeyError(f"Unknown instrument '{instrument_name}'. Available: {list(instrument_defaults)}")
-        base = instrument_defaults[instrument_name]
+        else:
+            base = instrument_defaults[instrument_name]
     params = copy.deepcopy(base)
     params.setdefault('detector', copy.deepcopy(default_detector))
     if args is not None:
@@ -194,8 +251,17 @@ def resolve_instrument_parameters(instrument_name, args=None, prefix='instrument
             params['tof_instrument'] = (tof == 'true')
         for flag, key in _DETECTOR_OVERRIDE_KEYS.items():
             value = getattr(args, prefix + flag, None)
-            if value is not None:
-                params['detector'][key] = list(value)
+            if value is None:
+                continue
+            detector = params['detector']
+            if ('banks' in detector or 'nexus_geometry' in detector) and key in ('size', 'pixels'):
+                raise ValueError(f"--{prefix}{flag} changes the single detector panel; this detector has banks: change "
+                                 "them in an instrument definition file (-i NAME.json)")
+            detector[key] = list(value)
+            if key == 'resolution':   # the resolution of every bank
+                banks = detector.get('banks') or []
+                for bank in (banks.values() if isinstance(banks, dict) else banks):
+                    bank.pop('resolution', None)
     params['name'] = instrument_name
     if args is not None:
         _check_detector_centre_json(args, prefix, params)

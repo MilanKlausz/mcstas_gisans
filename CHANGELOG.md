@@ -13,6 +13,15 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- Detectors of several flat banks (review B-01/B-02, `geometry.py`): an instrument's `detector` can be one panel (as
+  before), `banks` (each with `centre`, `size`/`pixel_size`, `pixels`, optional `modules`/`module_gap`, explicit pixel
+  centres, `rotation`/`tilt`, `first_detector_number`), vectors (`origin`, `x_axis`, `y_axis`), or a NeXus geometry
+  file (`nexus_geometry`, ESS style, read with scippnexus). The simulation intersects every ray (on its gravity
+  parabola) with the bank planes; the first bank hit within its outline takes it; gaps between modules lose it. The
+  pixel number (`detector_number` of the events) runs over all banks. Single panels give bit-identical results.
+  New documentation page "Defining an instrument and its detector".
+- `-i NAME.json` (`mg_run`, `mg_fit`, `mg_plot`): an instrument definition file instead of a built-in name (the keys
+  of `instrument_defaults.py`; a relative `nexus_geometry` path is relative to the file).
 - `--sample_normal X Y Z` (`mg_run`, `mg_fit`, `mg_plot`): the surface normal of the uninclined sample, any direction
   perpendicular to the beam (review B-05); `--sample_orientation 0/1/2` are its shorthands. The lab -> sample frame
   transformation is one rotation built from the normal and the inclination; the codes give bit-identical results.
@@ -260,6 +269,13 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `csns_vsans`: the detector is the two D3 banks (`module31` at -x, `module32` at +x, 64 tubes x 250 pixels each,
+  modules of 16 tubes with 2 mm gaps, 6.4 mm between the banks) in the layout of the CSNS reduction script, with the
+  CSNS pixel numbers; `direct_beam_centre_offset` is the centre of the two banks relative to the beam (default from the
+  script's beam centre). It replaces the one-bank approximation (offset 0.272 m), so `--instrument_detector_centre_offset`
+  values for it must be changed. The detector-image analyses need a single panel: use the per-pixel (TOF) analyses.
+- `Instrument.calculate_pixel_hit` returns flat pixel indices `(pixel, valid, t)` (`Detector.hit_pixels`) instead of
+  `(ix, iy, valid, t)`; `Detector(...)` takes the sample-detector distance.
 - Messages go through Python's `logging` instead of `print` (module `logs`): ordinary messages are unchanged,
   warnings start with `WARNING:`, `-v`/`--verbose` shows debug messages (`DEBUG:`), lines of worker processes start
   with `[host:pid]`. As a library the package logs only after the program configures logging.

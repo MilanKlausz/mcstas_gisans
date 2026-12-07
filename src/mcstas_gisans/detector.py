@@ -4,9 +4,17 @@ detection coordinates.
 """
 
 import numpy as np
-from typing import Dict, Tuple, Union, Any
+from typing import Dict, List, Optional, Tuple, Union, Any
 import numpy.typing as npt
 from .coordinates import CoordinateTransform
+from .geometry import Bank, banks_from_parameters
+
+GRAVITY = 9.80665  # m/s^2
+# attributes of the single flat panel facing the beam (the detector-image analyses); absent for other detectors
+_PANEL_ATTRIBUTES = {'size_x_nexus', 'size_y_nexus', 'pixels_x_nexus', 'pixels_y_nexus', 'pixel_size_x_nexus',
+                     'pixel_size_y_nexus', 'direct_beam_centre_offset_x_nexus', 'direct_beam_centre_offset_y_nexus',
+                     'min_edge_x_nexus', 'min_edge_y_nexus', 'max_edge_x_nexus', 'max_edge_y_nexus',
+                     'direct_beam_centre_offset_y_bornagain', 'direct_beam_centre_offset_z_bornagain'}
 
 class Detector:
     """
@@ -84,7 +92,8 @@ class Detector:
         det_params: Dict[str, Any],
         sample_inclination: float,
         sample_orientation,
-        no_gravity: bool
+        no_gravity: bool,
+        sample_detector_distance: Optional[float] = None
     ) -> None:
         """
         Initialize the Detector.
@@ -99,7 +108,59 @@ class Detector:
             Surface normal of the uninclined sample (NeXus frame) or its shorthand code (coordinates.py).
         no_gravity : bool
             Whether to disable gravity effects.
+        sample_detector_distance : float
+            Distance of the detector (of banks without their own distance) from the sample [m].
         """
+        self.coords = CoordinateTransform(sample_inclination, sample_orientation)
+        self.sample_orientation = self.coords.sample_orientation
+        self.sample_normal = self.coords.sample_normal
+        self.no_gravity = no_gravity
+        self.gravity_lab = np.zeros(3) if no_gravity else np.array([0.0, -GRAVITY, 0.0])
+        self.sample_detector_distance = sample_detector_distance
+        self.banks: List[Bank] = banks_from_parameters(det_params, 0.0 if sample_detector_distance is None
+                                                       else float(sample_detector_distance))
+        self.n_pixels = int(sum(bank.n_pixels for bank in self.banks))
+        # the position of the detector centre relative to the beam axis (the single panel: its centre)
+        self.centre_offset = [float(v) for v in det_params.get('direct_beam_centre_offset', [0.0, 0.0])]
+        # the single flat panel facing the beam with a regular pixel grid (form 1 of geometry.py): the detector-image
+        # analyses and the exact arithmetic of version 2
+        self.single_panel = 'banks' not in det_params and 'nexus_geometry' not in det_params
+        if self.single_panel:
+            self._init_single_panel(det_params)
+        else:
+            self._init_banks()
+        if not no_gravity:
+            self.gravity_acceleration_vector = self.calculate_gravity_vector()
+        else:
+            self.gravity_acceleration_vector = np.zeros(3)
+
+    @property
+    def histogram_shape(self) -> Tuple[int, ...]:
+        """Shape of a pixel histogram: the detector image (nx, ny) of the single panel, else (n_pixels,)."""
+        return (self.pixels_x_nexus, self.pixels_y_nexus) if self.single_panel else (self.n_pixels,)
+
+    def __getattr__(self, name):
+        if name in _PANEL_ATTRIBUTES:
+            raise ValueError(f"This analysis needs a single flat detector panel facing the beam; the detector has the "
+                             f"banks {[b.name for b in self.__dict__.get('banks', [])]} (use the per-pixel analyses: "
+                             "events, TOF wavelength slices)")
+        raise AttributeError(name)
+
+    def _init_banks(self) -> None:
+        """Sample-frame extent and resolution summaries of a detector of banks (no pixel grid in the sample frame)."""
+        corners = np.concatenate([bank.corners() for bank in self.banks])
+        y_ba, z_ba = self.coords.apply_sample_orientation_transform(corners[:, 0], corners[:, 1])
+        self.min_edge_y_bornagain, self.max_edge_y_bornagain = float(np.min(y_ba)), float(np.max(y_ba))
+        self.min_edge_z_bornagain, self.max_edge_z_bornagain = float(np.min(z_ba)), float(np.max(z_ba))
+        self.size_y_bornagain = self.max_edge_y_bornagain - self.min_edge_y_bornagain
+        self.size_z_bornagain = self.max_edge_z_bornagain - self.min_edge_z_bornagain
+        self.pixels_y_bornagain = self.pixels_z_bornagain = None
+        pitches = [float(np.min(axis.upper - axis.lower)) for bank in self.banks for axis in (bank.x, bank.y)]
+        self.pixel_size_y_bornagain = self.pixel_size_z_bornagain = min(pitches)
+        self.sigma_x_nexus = max(bank.sigma[0] for bank in self.banks)
+        self.sigma_y_nexus = max(bank.sigma[1] for bank in self.banks)
+
+    def _init_single_panel(self, det_params: Dict[str, Any]) -> None:
         size_nexus = det_params['size']
         pixels_nexus = det_params['pixels']
         res_nexus = det_params['resolution']
@@ -117,10 +178,6 @@ class Detector:
         self.min_edge_y_nexus = self.direct_beam_centre_offset_y_nexus - 0.5 * self.size_y_nexus
         self.max_edge_x_nexus = self.direct_beam_centre_offset_x_nexus + 0.5 * self.size_x_nexus
         self.max_edge_y_nexus = self.direct_beam_centre_offset_y_nexus + 0.5 * self.size_y_nexus
-
-        self.coords = CoordinateTransform(sample_inclination, sample_orientation)
-        self.sample_orientation = self.coords.sample_orientation
-        self.sample_normal = self.coords.sample_normal
 
         # extent in the uninclined sample frame: from the four corners (exact swaps/sign changes for the codes)
         corners_x = np.array([self.min_edge_x_nexus, self.max_edge_x_nexus, self.min_edge_x_nexus, self.max_edge_x_nexus])
@@ -149,12 +206,6 @@ class Detector:
         # detector resolution is a property of the detector itself: smear in the NeXus (lab) frame
         self.sigma_x_nexus = float(res_nexus[0]) / 2.355
         self.sigma_y_nexus = float(res_nexus[1]) / 2.355
-
-        self.no_gravity = no_gravity
-        if not no_gravity:
-            self.gravity_acceleration_vector = self.calculate_gravity_vector()
-        else:
-            self.gravity_acceleration_vector = np.zeros(3)
 
     def calculate_gravity_vector(self) -> npt.NDArray[np.float64]:
         """
@@ -383,6 +434,8 @@ class Detector:
         Tuple[float, float, float, float]
             (horiz_min, horiz_max, vert_min, vert_max)
         """
+        if not self.single_panel:
+            return self.angle_range_of_points(np.concatenate([bank.corners() for bank in self.banks]))
         return self.calculate_angles_from_spatial_bounds(
             sample_detector_distance,
             self.min_edge_y_bornagain, self.max_edge_y_bornagain,
@@ -455,6 +508,8 @@ class Detector:
         ndarray
             Array of shape (N_pixels, 3) with positions.
         """
+        if not self.single_panel:
+            return np.concatenate([bank.pixel_positions() for bank in self.banks])
         x_centers = np.linspace(
             self.min_edge_x_nexus + self.pixel_size_x_nexus / 2,
             self.max_edge_x_nexus - self.pixel_size_x_nexus / 2,
@@ -472,3 +527,126 @@ class Detector:
         positions[:, 1] = Y.flatten()
         positions[:, 2] = sample_detector_distance
         return positions
+    # --- detectors of banks (geometry.py); the single panel uses the methods above -----------------------------------
+
+    def angle_range_of_points(self, points_lab: npt.NDArray, factor: float = 1.0) -> Tuple[float, float, float, float]:
+        """
+        The outgoing-direction window [deg] (horizontal phi_f, vertical alpha_f of the sample frame) that contains the
+        directions from the sample to the given lab points (n, 3), e.g. the corners of banks or pixels. A margin
+        factor != 1 widens the window about its centre.
+        """
+        points = np.asarray(points_lab, dtype=np.float64).reshape(-1, 3)
+        y_un, z_un = self.coords.apply_sample_orientation_transform(points[:, 0], points[:, 1])
+        x_un = points[:, 2]
+        h = np.rad2deg(np.arctan2(y_un, x_un))
+        x_in, z_in = self.coords.apply_inclination_angle_transformation(x_un, z_un)
+        v = np.rad2deg(np.arctan2(z_in, x_in))
+        h_min, h_max, v_min, v_max = float(h.min()), float(h.max()), float(v.min()), float(v.max())
+        if factor != 1.0:
+            h_c, h_half = 0.5 * (h_min + h_max), 0.5 * (h_max - h_min) * factor
+            v_c, v_half = 0.5 * (v_min + v_max), 0.5 * (v_max - v_min) * factor
+            h_min, h_max, v_min, v_max = h_c - h_half, h_c + h_half, v_c - v_half, v_c + v_half
+        return h_min, h_max, v_min, v_max
+
+    def pixel_bank_indices(self, pixels: npt.NDArray) -> List[Tuple[Bank, npt.NDArray, npt.NDArray]]:
+        """For flat pixel indices: per bank (bank, ix, iy) of the pixels in it."""
+        pixels = np.asarray(pixels, dtype=np.int64).reshape(-1)
+        out = []
+        for bank in self.banks:
+            local = pixels[(pixels >= bank.offset) & (pixels < bank.offset + bank.n_pixels)] - bank.offset
+            if len(local):
+                out.append((bank, local // bank.y.n, local % bank.y.n))
+        return out
+
+    def get_pixels_angle_range(self, pixels: npt.NDArray, factor: float = 1.0) -> Tuple[float, float, float, float]:
+        """The outgoing-direction window [deg] of the given flat pixel indices (their corners), any detector."""
+        corners = [bank.pixel_corners(ix, iy).reshape(-1, 3) for bank, ix, iy in self.pixel_bank_indices(pixels)]
+        if not corners:
+            return self.get_detector_angle_maximum(self.sample_detector_distance)
+        return self.angle_range_of_points(np.concatenate(corners), factor)
+
+    def bank_plane_times(self, bank: Bank, p_lab: npt.NDArray, v_lab: npt.NDArray) -> npt.NDArray:
+        """
+        Flight times [s] from the points p_lab (..., 3) with velocities v_lab (..., 3) [m/s] to the plane of a bank on
+        the parabola of gravity: n.(p + v t + g t^2 / 2) = n.origin; the smallest positive root, NaN if none.
+        """
+        n = bank.normal
+        a = 0.5 * float(n @ self.gravity_lab)
+        b = v_lab @ n
+        c = p_lab @ n - float(n @ bank.origin)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            if a == 0.0:
+                t = -c / b
+                return np.where(t > 0, t, np.nan)
+            disc = b * b - 4 * a * c
+            root = np.sqrt(np.where(disc >= 0, disc, np.nan))
+            q = -0.5 * (b + np.copysign(root, b))
+            t1, t2 = q / a, c / q
+            t1 = np.where(t1 > 0, t1, np.inf)
+            t2 = np.where(t2 > 0, t2, np.inf)
+            t = np.minimum(t1, t2)
+            return np.where(np.isfinite(t), t, np.nan)
+
+    def bank_hits(self, x, y, z, vx, vy, vz):
+        """
+        Unsmeared hits of rays leaving the sample (BornAgain frame positions/velocities) on the banks: the flight time
+        t [s], the lab hit point P (n, 3) and the bank index of every ray (-1: no bank ahead). The bank of a ray is
+        the first one it hits within the bank outline; a ray that hits no outline goes to the first bank plane it
+        crosses (the resolution smearing may still put it on a pixel).
+        """
+        p = np.stack(np.broadcast_arrays(*self.coords.bornagain_to_nexus(x, y, z)), axis=-1).astype(np.float64)
+        v = np.stack(np.broadcast_arrays(*self.coords.bornagain_to_nexus(vx, vy, vz)), axis=-1).astype(np.float64)
+        p, v = np.broadcast_arrays(p, v)
+        shape = v.shape[:-1]
+        times = np.full((len(self.banks),) + shape, np.nan)
+        inside = np.zeros((len(self.banks),) + shape, dtype=bool)
+        for i, bank in enumerate(self.banks):
+            t = self.bank_plane_times(bank, p, v)
+            times[i] = t
+            point = p + v * t[..., None] + 0.5 * self.gravity_lab * (t ** 2)[..., None]
+            with np.errstate(invalid='ignore'):
+                inside[i] = bank.contains(*bank.local(point)) & np.isfinite(t)
+        any_inside = inside.any(axis=0)
+        t_inside = np.where(inside, times, np.inf).min(axis=0)
+        choice_inside = np.where(inside, times, np.inf).argmin(axis=0)
+        t_any = np.where(np.isfinite(times), times, np.inf)
+        choice_any = t_any.argmin(axis=0)
+        bank_index = np.where(any_inside, choice_inside, choice_any)
+        t = np.where(any_inside, t_inside, t_any.min(axis=0))
+        bank_index = np.where(np.isfinite(t), bank_index, -1)
+        t = np.where(np.isfinite(t), t, np.nan)
+        point = p + v * t[..., None] + 0.5 * self.gravity_lab * (t ** 2)[..., None]
+        return t, point, bank_index
+
+    def hit_pixels(self, x, y, z, vx, vy, vz, rng: np.random.RandomState):
+        """
+        Flat pixel indices of rays leaving the sample (BornAgain frame), with the detector resolution smearing:
+        (pixel, valid, t_propagate). For the single panel this is exactly calculate_pixel_hit (version 2 arithmetic).
+        """
+        if self.single_panel:
+            t, x_int, y_int, z_int = self.detector_plane_intersection(x, y, z, vx, vy, vz, self.sample_detector_distance)
+            ix, iy, valid = self.calculate_pixel_hit(x_int, y_int, z_int, rng)
+            return ix * self.pixels_y_nexus + iy, valid, t
+        t, point, bank_index = self.bank_hits(x, y, z, vx, vy, vz)
+        u = np.full(t.shape, np.nan)
+        w = np.full(t.shape, np.nan)
+        sigma_u = np.zeros(t.shape)
+        sigma_w = np.zeros(t.shape)
+        for i, bank in enumerate(self.banks):
+            sel = bank_index == i
+            if np.any(sel):
+                u[sel], w[sel] = bank.local(point[sel])
+                sigma_u[sel], sigma_w[sel] = bank.sigma
+        u = rng.normal(u, sigma_u, size=np.shape(u))
+        w = rng.normal(w, sigma_w, size=np.shape(w))
+        pixel = np.zeros(t.shape, dtype=np.int64)
+        valid = np.zeros(t.shape, dtype=bool)
+        for i, bank in enumerate(self.banks):
+            sel = bank_index == i
+            if np.any(sel):
+                ix, ok_x = bank.x.index(u[sel])
+                iy, ok_y = bank.y.index(w[sel])
+                ok = ok_x & ok_y
+                valid[sel] = ok
+                pixel[sel] = np.where(ok, bank.offset + ix * bank.y.n + iy, 0)
+        return pixel, valid, t

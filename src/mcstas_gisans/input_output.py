@@ -171,8 +171,8 @@ def save_simulation_results_as_scipp(savename: str, params: Dict[str, Any], resu
     instrument_metadata = {
         'name': sc.scalar(params['instrument_name']),
         'is_tof_instrument': sc.scalar(inst.is_tof_instrument),
-        'detector_centre_offset_x': sc.scalar(inst.detector.direct_beam_centre_offset_x_nexus, unit='m'),
-        'detector_centre_offset_y': sc.scalar(inst.detector.direct_beam_centre_offset_y_nexus, unit='m'),
+        'detector_centre_offset_x': sc.scalar(inst.detector.centre_offset[0], unit='m'),
+        'detector_centre_offset_y': sc.scalar(inst.detector.centre_offset[1], unit='m'),
         'alpha_inc_deg': sc.scalar(np.rad2deg(inst.alpha_inc), unit='deg'),
         'beam_angle': sc.scalar(inst.beam_angle, unit='deg'),
         'sample_normal': sc.vector(value=list(inst.detector.sample_normal)),

@@ -6,7 +6,7 @@ import argparse
 from .cli_common import DetectorCentreOffsetAction, DETECTOR_CENTRE_JSON_HELP
 from .coordinates import resolve_sample_normal_args
 
-from .instrument_defaults import instrument_defaults, required_keys_for_wfm, set_instrument_parameters
+from .instrument_defaults import instrument_argument, instrument_defaults, required_keys_for_wfm, set_instrument_parameters
 from .sample import MODEL_DIR_ENV, Sample, describe_models, model_dir_from_argv
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,7 @@ def create_argparser() -> argparse.ArgumentParser:
     )
     parser.add_argument('filename', help='Input filename. (Preferably MCPL file from the McStas MCPL_output component, but .dat file from McStas Virtual_output works as well)')
     parser.add_argument('--intensity_factor', default=1.0, type=float, help='A multiplication factor to modify the beam intensity. (Applied to the Monte Carlo weight of each particle in the input file.)')
-    parser.add_argument('-i','--instrument', required=True, type=str.lower, choices=list(instrument_defaults.keys()), help='Instrument (defined in instrument_defaults.py).')
+    parser.add_argument('-i','--instrument', required=True, type=instrument_argument, help='Instrument: a built-in instrument (' + ', '.join(instrument_defaults) + ') or an instrument definition file NAME.json (the keys of the built-in instruments in instrument_defaults.py; the detector as one panel, several banks or a NeXus geometry file; see the instrument definition page of the documentation).')
     parser.add_argument('-p','--parallel_processes', required=False, type=int, help='Number of processes to be used for parallel processing. Default: the physical CPU cores minus one (on macOS the performance cores only; on Slurm SLURM_CPUS_PER_TASK minus one).')
     parser.add_argument('--chunks_per_process', '--cluster_chunks_per_process', dest='chunks_per_process', type=int, default=4, help='The neutrons of a simulation are split into this many chunks per parallel process (of all nodes with --cluster_nodes); the processes take the next chunk when they become free, which balances neutrons of different cost (more chunks: better balance, a little more overhead). Does not change the results. (--cluster_chunks_per_process is the earlier name.)')
     parser.add_argument('--no_parallel', default=False, action='store_true', help='Do not use multiprocessing (single process; useful for profiling). Results are identical to a parallel run with the same --seed.')
