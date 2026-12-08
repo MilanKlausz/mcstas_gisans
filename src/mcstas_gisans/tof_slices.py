@@ -4,7 +4,8 @@ counts of every detector pixel and TOF bin are converted to (Qy, Qz) in the same
 Q grid (slice_q_edges: uniform, covering the slice; or --qy_bins/--qz_bins), as Mantid Qxy and ESS esssans do, so
 that the existing comparisons (losses, masks, background fit, plots) work on the Q histograms.
 
-The wavelength of a TOF bin of a pixel is lambda = h t / (m L) at the centre t of the bin, with the flight path
+The wavelength of a TOF bin of a pixel is lambda = h t / (m L) (or that of the instrument's wavelength lookup table,
+review A-01: Instrument.tof_to_wavelength) at the centre t of the bin, with the flight path
 L = L1 + L2_pixel: L1 the nominal source-sample distance of the instrument (the McStas path length for the simulated
 events; the same L1 is used for the measurement, so that both sides get the identical conversion) and L2_pixel the
 distance from the sample to the pixel centre. A TOF bin of a pixel belongs to the slice [lambda_min, lambda_max) if its
@@ -177,21 +178,24 @@ def pixel_path_lengths(instrument, source_sample_distance: float) -> Tuple[np.nd
 
 
 def common_tof_bin_range(tof_edges: np.ndarray, path_lengths: np.ndarray,
-                         wavelength_slices: Sequence[Sequence[float]]) -> Tuple[int, int]:
+                         wavelength_slices: Sequence[Sequence[float]], convert=tof_to_wavelength) -> Tuple[int, int]:
     """
     The range [first, last) of the TOF bins whose centre wavelength is in a slice for at least one pixel: the
-    (pixel, TOF bin) arrays of the simulation and of the slices cover this range.
+    (pixel, TOF bin) arrays of the simulation and of the slices cover this range. convert(tof, path_length): the
+    wavelength (Instrument.tof_to_wavelength; default h t / (m L)).
     """
     tof_centres = 0.5 * (tof_edges[1:] + tof_edges[:-1])
-    shortest, longest = tof_to_wavelength(tof_centres, path_lengths.max()), tof_to_wavelength(tof_centres, path_lengths.min())
+    at_max, at_min = convert(tof_centres, path_lengths.max()), convert(tof_centres, path_lengths.min())
+    with np.errstate(invalid='ignore'):
+        shortest, longest = np.fmin(at_max, at_min), np.fmax(at_max, at_min)
     candidate = np.zeros(len(tof_centres), dtype=bool)
     for lambda_min, lambda_max in wavelength_slices:
         candidate |= (longest >= lambda_min) & (shortest < lambda_max)
     if not np.any(candidate):
         ranges = ', '.join(f"{a:g}-{b:g}" for a, b in wavelength_slices)
         raise ValueError(f"No TOF bin of the measurement is in the wavelength slice(s) {ranges} AA (the TOF bins cover "
-                         f"{tof_to_wavelength(tof_edges[0], path_lengths.max()):.3g}-"
-                         f"{tof_to_wavelength(tof_edges[-1], path_lengths.min()):.3g} AA).")
+                         f"{float(convert(tof_edges[0], path_lengths.max())):.3g}-"
+                         f"{float(convert(tof_edges[-1], path_lengths.min())):.3g} AA).")
     bins = np.flatnonzero(candidate)
     return int(bins[0]), int(bins[-1]) + 1
 
@@ -201,7 +205,7 @@ def tof_bin_wavelengths(instrument, tof_edges: np.ndarray, source_sample_distanc
     (number of pixels, number of TOF bins) for the TOF bin edges tof_edges [s]."""
     tof_edges = np.asarray(tof_edges, dtype=np.float64)
     _, path_lengths = pixel_path_lengths(instrument, source_sample_distance)
-    return tof_to_wavelength(0.5 * (tof_edges[1:] + tof_edges[:-1])[np.newaxis, :], path_lengths[:, np.newaxis])
+    return instrument.tof_to_wavelength(0.5 * (tof_edges[1:] + tof_edges[:-1])[np.newaxis, :], path_lengths[:, np.newaxis])
 
 
 def slice_q_edges(instrument, lambda_min: float, lambda_max: float) -> Tuple[np.ndarray, np.ndarray]:
@@ -279,7 +283,7 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
     if np.any(np.diff(tof_edges) <= 0):
         raise ValueError("The TOF bin edges must be increasing.")
     positions, path_lengths = pixel_path_lengths(instrument, source_sample_distance)
-    first, last = common_tof_bin_range(tof_edges, path_lengths, wavelength_slices)
+    first, last = common_tof_bin_range(tof_edges, path_lengths, wavelength_slices, instrument.tof_to_wavelength)
     edges = tof_edges[first:last + 1]
     widths = np.diff(edges)
     centre_wavelengths = tof_bin_wavelengths(instrument, edges, source_sample_distance)
@@ -317,11 +321,11 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
         unit = np.divide(np.where(in_slice, widths, 0.0), slice_width, out=np.zeros(in_slice.shape), where=slice_width > 0)
 
         # the wavelength range of the events that can land in the TOF bins of the slice (their edges)
-        lower = tof_to_wavelength(edges[:-1][np.newaxis, :], path_lengths[:, np.newaxis])
-        upper = tof_to_wavelength(edges[1:][np.newaxis, :], path_lengths[:, np.newaxis])
+        lower = instrument.tof_to_wavelength(edges[:-1][np.newaxis, :], path_lengths[:, np.newaxis])
+        upper = instrument.tof_to_wavelength(edges[1:][np.newaxis, :], path_lengths[:, np.newaxis])
         if not np.any(in_slice):
             raise ValueError(f"No TOF bin of the measurement has its centre in the wavelength slice {lambda_min:g}-{lambda_max:g} AA.")
-        reach_range = (float(lower[in_slice].min()), float(upper[in_slice].max()))
+        reach_range = (float(np.nanmin(lower[in_slice])), float(np.nanmax(upper[in_slice])))
 
         pixel_selection = None if exit_angle_band is None else exit_angle_band_pixels(instrument, centre, exit_angle_band)
         wavelength_slice = WavelengthSlice(
@@ -363,14 +367,16 @@ def particles_reaching_slices(particles: np.ndarray, instrument, slices: Sequenc
     v = np.sqrt(vx**2 + vy**2 + vz**2)
     _, path_lengths = pixel_path_lengths(instrument, source_sample_distance)
     distances = (instrument.sample_detector_distance, float(path_lengths.max()) - source_sample_distance)
-    wavelengths = np.array([H_OVER_MN * (t + (d - x) / v) / (source_sample_distance + d) for d in distances])
-    low = wavelengths.min(axis=0) * (1.0 - relative_margin)
-    high = wavelengths.max(axis=0) * (1.0 + relative_margin)
+    wavelengths = np.array([instrument.tof_to_wavelength(t + (d - x) / v, source_sample_distance + d) for d in distances])
+    with np.errstate(invalid='ignore'):
+        low = np.fmin(wavelengths[0], wavelengths[1]) * (1.0 - relative_margin)
+        high = np.fmax(wavelengths[0], wavelengths[1]) * (1.0 + relative_margin)
+    unknown = np.isnan(low)   # outside a wavelength lookup table: kept (not decided here)
     keep = np.zeros(len(particles), dtype=bool)
     for wavelength_slice in slices:
         reach_min, reach_max = wavelength_slice.reach_range
         keep |= (high >= reach_min) & (low <= reach_max)
-    return keep
+    return keep | unknown
 
 
 def read_intensity_factor_spectrum(path: str) -> Tuple[np.ndarray, np.ndarray]:

@@ -175,6 +175,7 @@ _OVERRIDE_KEYS = {
     'wfm_t0_monitor_name': 'wfm_t0_monitor_name',
     'wfm_virtual_source_distance': 'wfm_virtual_source_distance',
     'beam_angle': 'beam_angle',
+    'wavelength_table': 'wavelength_table',
 }
 _DETECTOR_OVERRIDE_KEYS = {
     'detector_size': 'size',
@@ -219,6 +220,8 @@ def load_instrument_file(path: str) -> dict:
         raise ValueError(f"instrument definition file {path}: missing {missing}")
     name = definition.pop('name', os.path.splitext(os.path.basename(path))[0])
     detector = definition.get('detector')
+    if isinstance(definition.get('wavelength_table'), str):
+        definition['wavelength_table'] = os.path.join(os.path.dirname(os.path.abspath(path)), definition['wavelength_table'])
     if isinstance(detector, dict) and isinstance(detector.get('nexus_geometry'), str):
         detector['nexus_geometry'] = os.path.join(os.path.dirname(os.path.abspath(path)), detector['nexus_geometry'])
     definition['definition_file'] = os.path.abspath(path)

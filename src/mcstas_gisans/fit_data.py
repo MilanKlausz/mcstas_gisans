@@ -281,7 +281,9 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
                     f"({'--qy_bins/--qz_bins' if getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None) else 'uniform, one pixel wide at the slice centre, covering the slice'})")
     args.tof_bin_edges = tof_edges[first_bin:last_bin + 1]
     measured = counts[:, first_bin:last_bin].astype(np.float64)
-    logger.info(f"Wavelength of the TOF bins: lambda = h t / (m (L1 + L2)), L1 = {source_sample_distance:g} m, L2 = sample-pixel "
+    conversion = (f"the wavelength lookup table {instrument.wavelength_table.source} at L1 + L2"
+                  if instrument.wavelength_table is not None else "lambda = h t / (m (L1 + L2))")
+    logger.info(f"Wavelength of the TOF bins: {conversion}, L1 = {source_sample_distance:g} m, L2 = sample-pixel "
                 f"distance; TOF bins {first_bin}-{last_bin - 1} ({args.tof_bin_edges[0] * 1e3:.4g}-{args.tof_bin_edges[-1] * 1e3:.4g} ms) "
                 f"are simulated")
     args.tof_intensity_factors = None

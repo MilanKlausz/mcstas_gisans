@@ -91,6 +91,12 @@ class Instrument:
         self.wavelength_selected = wavelength_selected
 
         self.is_tof_instrument = bool(instr_params['tof_instrument'])
+        # the wavelength lookup table of the TOF conversion (review A-01; wavelength_table.py), None: h t / (m L)
+        table = instr_params.get('wavelength_table')
+        if table and not self.is_tof_instrument:
+            raise ValueError("A wavelength lookup table (wavelength_table) is for TOF instruments only.")
+        from .wavelength_table import load_table
+        self.wavelength_table = load_table(str(table)) if table else None
         if not self.is_tof_instrument:
             # None (not 0) without a selected wavelength, so that using it fails loudly
             self.wavenumber_fixed = float(calculate_wavenumber(wavelength_selected)) if wavelength_selected is not None else None
@@ -100,6 +106,13 @@ class Instrument:
         coords = self.detector.coords
         self.sample_normal_lab = np.array(coords.bornagain_to_nexus(0.0, 0.0, 1.0), dtype=np.float64)
         self.incident_direction_lab = np.array(coords.bornagain_to_nexus(*self.calculate_incident_direction()), dtype=np.float64)
+
+    def tof_to_wavelength(self, tof: Union[float, npt.NDArray], path_length: Union[float, npt.NDArray]) -> npt.NDArray[np.float64]:
+        """Wavelength [Angstrom] of times of flight [s] over flight paths [m] from the source: the wavelength lookup
+        table if the instrument has one (review A-01), else h t / (m_n L)."""
+        if self.wavelength_table is not None:
+            return self.wavelength_table(tof, path_length)
+        return gisans_graph.H_OVER_MN * np.asarray(tof, dtype=np.float64) / path_length
 
     def calculate_incident_direction(self) -> npt.NDArray[np.float64]:
         """
@@ -246,7 +259,27 @@ class Instrument:
             if self.wavelength_selected is None:
                 raise ValueError("compute_q_scipp requires wavelength_selected for a non-TOF instrument.")
             da = da.assign_coords(wavelength=sc.scalar(float(self.wavelength_selected), unit='angstrom'))
+        elif self.wavelength_table is not None:
+            da = self._events_with_table_wavelength(da)
         return gisans_graph.to_gisans(da, ('Qx', 'Qy', 'Qz'))
+
+    def _events_with_table_wavelength(self, da):
+        """TOF events (binned along the pixels, event coordinate tof) with the event coordinate wavelength from the
+        wavelength lookup table at the flight path L1 + L2 of their pixel (review A-01)."""
+        import scipp as sc
+        if da.bins is None or 'tof' not in da.bins.coords:
+            raise ValueError("A wavelength lookup table needs TOF events (event coordinate tof).")
+        l1 = sc.norm(da.coords['sample_position'] - da.coords['source_position']).to(unit='m')
+        ltotal = (l1 + sc.norm(da.coords['position'] - da.coords['sample_position']).to(unit='m'))
+        da = da.copy()
+        da.bins.coords['ltotal_of_event'] = sc.bins_like(da, ltotal)
+        constituents = da.bins.constituents
+        content = constituents['data']
+        tof = content.coords['tof'].to(unit='s', dtype='float64').values
+        wavelength = self.wavelength_table(tof, content.coords.pop('ltotal_of_event').values)
+        content.coords['wavelength'] = sc.array(dims=content.dims, values=wavelength, unit='angstrom')
+        return sc.DataArray(sc.bins(begin=constituents['begin'], end=constituents['end'], dim=constituents['dim'],
+                                    data=content), coords=dict(da.coords), masks=dict(da.masks))
 
     def calculate_pixel_hit(
         self,

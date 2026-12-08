@@ -71,7 +71,8 @@ Relation to other software
   for a sample perpendicular to the beam, not the GISANS sample frame above.
 - The time-of-flight conversion is scippneutron's: :math:`\lambda = h\,t / (m_n (L_1 + L_2))`, with the physical
   constants of scipp (CODATA). :math:`t` is the time since the source pulse (McStas time for simulations, after the
-  T0 correction if one is applied); the emission time of the moderator is not subtracted.
+  T0 correction if one is applied); the emission time of the moderator is not subtracted, unless a wavelength lookup
+  table is given (``--instrument_wavelength_table``, see :ref:`wavelength lookup tables <wavelength_table_section>`).
 - The simulation (``mg_run``) traces the scattered neutrons to the detector plane in BornAgain's sample frame with
   the same orientation transforms (``coordinates.py``); tests check that a simulated ray and the reduction agree
   (``tests/test_physics_invariants.py``, ``tests/test_gisans_graph.py``).

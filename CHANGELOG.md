@@ -13,6 +13,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- Wavelength lookup tables (review A-01, `wavelength_table.py`): `--instrument_wavelength_table FILE` (`mg_run`,
+  `mg_fit`, `mg_plot`; or `"wavelength_table"` in an instrument definition file) converts the time of flight of every
+  TOF bin and event with an essreduce LookupTable (the emission time of the source, and the choppers of ESS
+  instruments), for the measurement and the simulation alike; without it the conversion stays h t / (m L).
+  `python -m mcstas_gisans.wavelength_table` makes a table from the McStas neutrons of an MCPL file (needs essreduce,
+  Python >= 3.12); reading a table needs scipp and scipy only.
 - CSNS VSANS measured data (`--nxs_format csns`, recognised by `csns/instrument`): the TOF histograms of the detector
   modules (`nexus_reader.read_csns_tof_counts`); `mg_fit --wavelength_slice` and `mg_plot` compare them with
   simulations of `csns_vsans` (the two D3 banks, placed by the CSNS pixel numbers). The TOF wavelength slices, their

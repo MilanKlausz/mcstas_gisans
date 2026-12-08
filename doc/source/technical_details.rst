@@ -136,7 +136,34 @@ The T0 correction accounts for the pulse width of the source. It is only needed 
 **What it can and cannot do.** One t0 is subtracted from every particle of the run. The mean emission time depends on the wavelength (e.g. for the SANS2D moderator 305, 361 and 398 µs at 4, 7 and 10 Å, which agree within 1–2 % with the mean emission delay of the simulated neutrons), so one value is right for a simulation of one narrow wavelength band (``--wavelength``, usually with MCPL TOF filtering), not for a whole band:
 
 * There is no t0 per wavelength slice. With ``--wavelength_slice`` (a whole band reduced in several slices) the monitor-based t0 is refused; use ``--no_t0_correction`` (the TOF then starts at the source pulse, as the raw TOF of measurements at short-pulse sources such as ISIS or CSNS, which are not corrected for the emission time either; the emission time gives the TOF resolution and a small wavelength offset, the same in the simulation and the measurement) or ``--t0_fixed``.
-* Long-pulse sources (ESS) need the time of flight from the arrival time with a lookup table (distance × arrival time), as in the ESS reduction software; this is not implemented. See ``TODO.md``.
+* For the wavelength of a whole band with the emission time, use a wavelength lookup table (below).
+
+.. _wavelength_table_section:
+
+**Wavelength lookup tables** (``--instrument_wavelength_table FILE``, or ``"wavelength_table"`` in an instrument
+definition file). A table gives the mean wavelength of the neutrons detected at a time since the pulse at a flight
+path from the source: it contains the emission time of the moderator, which depends on the wavelength, and for ESS
+instruments the chopper cascade. It is the lookup table of the ESS reduction (essreduce ``ess.reduce.unwrap``,
+the ``LookupTable.save_hdf5`` file format), required for the ESS long pulse. With a table, the wavelength of every
+(pixel, TOF bin) of ``mg_fit --wavelength_slice`` and of every event in ``mg_plot`` comes from the table, for the
+measurement and the simulation alike (``Instrument.tof_to_wavelength``); table cells with a relative wavelength spread
+above 1 % (frame overlap, closed choppers) are not used. Without a table the conversion is
+:math:`\lambda = h t / (m_n L)`, as in the facility reductions of the short-pulse instruments (Mantid for ISIS, the CSNS
+VSANS script): it neglects the emission time, a bias of 1–2 % in wavelength (and Q) at short wavelengths, the same for
+the measurement and the simulation.
+
+ESS provides the tables of its instruments. For other sources, make one from the McStas neutrons (an MCPL file before
+the sample, with their time since the pulse) with essreduce (Python ≥ 3.12):
+
+.. code-block:: bash
+
+   python -m mcstas_gisans.wavelength_table sans2d_sample.mcpl.gz --distance 19.16 --ltotal 30 32.5 \
+       --frequency 10 -o sans2d_wavelength_table.h5
+   mg_fit ... --instrument_wavelength_table sans2d_wavelength_table.h5
+
+``--distance`` is the distance of the MCPL plane from the source (the time zero), ``--ltotal`` the range of the
+flight paths to the pixels, ``--frequency`` the source frequency and ``--stride 2`` frame skipping. Reading a table
+needs only scipp and scipy.
 
 .. _tof_frames_section:
 
