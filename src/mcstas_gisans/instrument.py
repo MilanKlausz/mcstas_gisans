@@ -267,6 +267,25 @@ class Instrument:
         """
         return self.detector.hit_pixels(x, y, z, vx, vy, vz, rng)
 
+    def image_in_sample_frame(self, image: npt.NDArray, scale_factor: Optional[float] = None):
+        """
+        A measured detector image [ix, iy] of the single panel (as read, nexus_reader.read_nexus_raw) in the form of
+        the detector-image analyses: (counts, Poisson errors) rotated into the sample frame, and the Q edges
+        (q_y, q_z) of the pixels at the selected wavelength (get_q_pixel_limits). scale_factor multiplies counts and
+        errors.
+        """
+        hist = np.asarray(image, dtype=np.float64)
+        expected = (self.detector.pixels_x_nexus, self.detector.pixels_y_nexus)
+        if hist.shape != expected:
+            raise ValueError(f"The detector image has the shape {hist.shape}, but the instrument detector has {expected} "
+                             "pixels (see --instrument_detector_pixels / --nxs_instrument_detector_pixels).")
+        error = np.sqrt(hist)
+        if scale_factor is not None:
+            hist, error = hist * scale_factor, error * scale_factor
+        rotate = self.detector.coords.rotate_detector_image
+        q_y, q_z = self.get_q_pixel_limits()
+        return rotate(hist), rotate(error), q_y, q_z
+
     def get_q_pixel_limits(self, wavelength: Optional[float] = None) -> Tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """
         Q-space bin edges (q_y, q_z) [1/nm] of the detector pixels in the (uninclined)

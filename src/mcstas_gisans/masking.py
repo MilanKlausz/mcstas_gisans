@@ -110,7 +110,8 @@ def get_mask(y_edges: np.ndarray,
 def exit_angle_band_pixels(instrument, wavelength: float, band: Tuple[float, float]) -> np.ndarray:
     """
     The detector pixels in an exit-angle band around the specular direction (mg_fit --mask_exit_angle_band,
-    --band_exit_angle): boolean [ix, iy] image of the raw detector (NeXus orientation), True for the pixels whose
+    --band_exit_angle): boolean [ix, iy] image of the raw detector (NeXus orientation; flat pixel order for a detector
+    of banks), True for the pixels whose
     centre has LOW <= alpha_f - alpha <= HIGH at the given wavelength, with alpha_f the exit angle above the sample
     surface (Instrument.calculate_exit_angles_from_nexus_positions, with the gravity correction of the Q conversion)
     and alpha the incident angle (the specular exit angle).
@@ -128,7 +129,7 @@ def exit_angle_band_pixels(instrument, wavelength: float, band: Tuple[float, flo
     detector = instrument.detector
     positions = detector.get_pixel_positions(instrument.sample_detector_distance)
     relative = instrument.calculate_exit_angles_from_nexus_positions(positions, wavelength) - np.rad2deg(instrument.alpha_inc)
-    return ((relative >= low) & (relative <= high)).reshape(detector.pixels_x_nexus, detector.pixels_y_nexus)
+    return ((relative >= low) & (relative <= high)).reshape(detector.histogram_shape)
 
 def apply_mask(data: np.ndarray, mask: np.ndarray, fill_value: Union[float, int]) -> np.ndarray:
     """

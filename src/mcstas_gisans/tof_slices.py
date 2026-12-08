@@ -215,18 +215,42 @@ def slice_q_edges(instrument, lambda_min: float, lambda_max: float) -> Tuple[np.
     It depends only on the geometry, so mg_fit and mg_plot, measurement and simulation get the same grid.
     """
     centre = 0.5 * (lambda_min + lambda_max)
-    pixel_y, pixel_z = instrument.get_q_pixel_limits(wavelength=centre)
+    if instrument.detector.single_panel:
+        pixel_y, pixel_z = instrument.get_q_pixel_limits(wavelength=centre)
+        pixel_widths = [(e[-1] - e[0]) / (len(e) - 1) for e in (pixel_y, pixel_z)]
+    else:
+        pixel_widths = pixel_q_widths(instrument, centre)
     positions = instrument.detector.get_pixel_positions(instrument.sample_detector_distance)
     # Qz has a gravity term growing with the wavelength besides the 1/wavelength term: sample the slice, not only its ends
     wavelengths = np.linspace(lambda_min, lambda_max, 9)
     q = instrument.calculate_q_from_nexus_positions(positions[:, np.newaxis, :], wavelengths[np.newaxis, :])
     edges = []
-    for axis, pixel_edges in ((1, pixel_y), (2, pixel_z)):
-        width = (pixel_edges[-1] - pixel_edges[0]) / (len(pixel_edges) - 1)
+    for axis, width in ((1, pixel_widths[0]), (2, pixel_widths[1])):
         low = int(np.floor(np.min(q[..., axis]) / width))
         high = int(np.floor(np.max(q[..., axis]) / width)) + 1
         edges.append(np.arange(low, high + 1, dtype=np.float64) * width)
     return edges[0], edges[1]
+
+
+def pixel_q_widths(instrument, wavelength: float) -> Tuple[float, float]:
+    """
+    The typical Q width (Qy, Qz) [1/nm] of a pixel at the wavelength [Angstrom] for a detector of banks: the median
+    over the pixels of the Q change to the next pixel along the bank axes (both axes' contributions summed per Q
+    component), so that a tilted bank and the steps over module gaps do not distort it.
+    """
+    steps = []
+    for bank in instrument.detector.banks:
+        centres = bank.pixel_positions().reshape(bank.shape + (3,))
+        q = instrument.calculate_q_from_nexus_positions(centres, wavelength)
+        along_x = np.abs(np.diff(q, axis=0))[:, :-1, 1:] if bank.shape[1] > 1 else None
+        along_y = np.abs(np.diff(q, axis=1))[:-1, :, 1:] if bank.shape[0] > 1 else None
+        if along_x is None or along_y is None:
+            continue
+        steps.append((along_x + along_y).reshape(-1, 2))
+    if not steps:
+        raise ValueError("The detector banks need at least 2 x 2 pixels for the default Q grid (give --qy_bins/--qz_bins).")
+    widths = np.median(np.concatenate(steps), axis=0)
+    return float(widths[0]), float(widths[1])
 
 
 def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices: Sequence[Sequence[float]],
@@ -259,7 +283,7 @@ def build_wavelength_slices(instrument, tof_edges: np.ndarray, wavelength_slices
     edges = tof_edges[first:last + 1]
     widths = np.diff(edges)
     centre_wavelengths = tof_bin_wavelengths(instrument, edges, source_sample_distance)
-    detector_shape = (instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus)
+    detector_shape = instrument.detector.histogram_shape
 
     slices = []
     for lambda_min, lambda_max in wavelength_slices:

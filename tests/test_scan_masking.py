@@ -66,13 +66,13 @@ def test_get_mask_variations(exclude_box, include_box, qy_min, qy_max, qz_min, q
 
 def test_simulate_mask_angle_range_q_box_matching():
     import os
-    from mcstas_gisans.nexus_reader import read_nexus_data
+    from mcstas_gisans.nexus_reader import read_nexus_raw
     from mcstas_gisans.instrument import Instrument
     from mcstas_gisans.instrument_defaults import instrument_defaults
 
     nxs_path = os.path.join("data", "paper", "d22_measurement", "073174.nxs")
     instrument = Instrument(instrument_defaults['d22'], alpha_inc_deg=0.24, wavelength_selected=6.0, sample_orientation=2)
-    _, _, y_edges_nxs, z_edges_nxs = read_nexus_data(nxs_path, instrument=instrument)
+    _, _, y_edges_nxs, z_edges_nxs = instrument.image_in_sample_frame(read_nexus_raw(nxs_path))
 
     # Exclude all data via qy_min_cut, then include a specific Q-box: Qy in [-0.05, 0.05], Qz in [0.15, 0.25]
     mask = get_mask(

@@ -6,7 +6,7 @@ import sys
 import copy
 from mcstas_gisans.plot_cli import create_argparser, parse_args
 from mcstas_gisans.instrument_defaults import instrument_defaults
-from mcstas_gisans.nexus_reader import read_nexus_data
+from mcstas_gisans.nexus_reader import read_nexus_raw
 from mcstas_gisans.instrument import Instrument
 
 @pytest.fixture
@@ -49,12 +49,12 @@ def test_plot_instrument_overrides(patch_instrument_defaults, monkeypatch, instr
     assert current_inst['detector']['direct_beam_centre_offset'] == [float(c) for c in centre_offset]
 
     if instrument_name == "d22":
-        # Verify that calling read_nexus_data loads the overriden settings
+        # the interpretation of a measured image uses the overridden settings
         instrument = Instrument(current_inst, alpha_inc_deg=0.24, wavelength_selected=6.0, sample_orientation=2)
         q_y, q_z = instrument.get_q_pixel_limits()
         # a measured image that does not match the overridden pixel count is rejected
         with pytest.raises(ValueError):
-            read_nexus_data("data/paper/d22_measurement/073174.nxs", instrument=instrument)
+            instrument.image_in_sample_frame(read_nexus_raw("data/paper/d22_measurement/073174.nxs"))
 
         # sample_orientation=2 rotates the detector 90 degrees, so the NeXus x/y pixel
         # counts (pixels[0]/pixels[1]) map to the BornAgain frame's z/y (not y/z) axes.

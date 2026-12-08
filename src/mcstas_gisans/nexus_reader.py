@@ -1,7 +1,12 @@
 
 """
-Read measured detector data from NeXus files: the 2D detector image of D22 (ILL) files (hard-coded paths), and the
-time-of-flight histograms of the rear detector of raw ISIS SANS2D files.
+Read measured detector data from NeXus files: the 2D detector image of D22 (ILL) files (hard-coded paths), the
+time-of-flight events/histograms of the rear detector of raw ISIS SANS2D files, and the time-of-flight histograms of
+CSNS files (VSANS).
+
+The readers only read (review C-06): counts, the pixel numbers of the file and the run metadata. Placing the pixels
+(Detector.flat_index_of), the rotation into the sample frame and Q (Instrument.image_in_sample_frame, the scipp graph)
+belong to the shared code, the same for measured and simulated data.
 """
 
 import logging
@@ -30,7 +35,8 @@ DURATION_FIELD_CANDIDATES = ('entry0/duration', 'entry0/time', 'raw_data_1/durat
 SANS2D_BEAMLINE = 'SANS2D'
 SANS2D_MONITOR_SPECTRA = 8
 SANS2D_REAR_DETECTOR_PIXELS = (512, 120)
-NXS_FORMATS = ('auto', 'image', 'isis_sans2d')
+NXS_FORMATS = ('auto', 'image', 'isis_sans2d', 'csns')
+TOF_NXS_FORMATS = ('isis_sans2d', 'csns')
 
 def read_nexus_raw(filepath, data_path=None):
     """
@@ -66,41 +72,6 @@ def read_nexus_raw(filepath, data_path=None):
     raise ValueError(f"Unsupported detector data shape {data.shape} in {filepath}: a 2D pixel image [x, y] "
                      f"(optionally with a third frame/time-channel axis) is expected.")
 
-
-def read_nexus_data(filepath, instrument, data_path=None, scale_factor=None):
-    """
-    Read a measured detector image from a NeXus file, rotated into the BornAgain
-    sample frame, with its Poisson errors and Q-space pixel edges.
-
-    Parameters
-    ----------
-    filepath : str
-        Path to the NeXus file.
-    instrument : Instrument
-        Instrument object used for detector-image rotation and Q-space conversion.
-    data_path : str, optional
-        Explicit HDF5 path to the detector data inside the NeXus file. If not
-        given, DEFAULT_NEXUS_DATA_PATHS are tried in order.
-    scale_factor : float, optional
-        Multiplicative factor applied to the raw detector counts (and their errors).
-    """
-    hist = read_nexus_raw(filepath, data_path)
-    expected_shape = (instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus)
-    if hist.shape != expected_shape:
-        raise ValueError(f"The detector image in {filepath} has shape {hist.shape}, but the instrument detector "
-                         f"has {expected_shape} pixels (see --instrument_detector_pixels / --nxs_instrument_detector_pixels).")
-    hist_error = np.sqrt(hist)
-    if scale_factor is not None:
-        hist = hist * scale_factor
-        hist_error = hist_error * scale_factor
-
-    # Rotate the NeXus detector image to match the BornAgain sample frame
-    hist = instrument.detector.coords.rotate_detector_image(hist)
-    hist_error = instrument.detector.coords.rotate_detector_image(hist_error)
-
-    q_y, q_z = instrument.get_q_pixel_limits()
-
-    return hist, hist_error, q_y, q_z
 
 def read_nexus_duration(filepath):
     """
@@ -171,14 +142,18 @@ def is_isis_sans2d_raw(filepath):
 
 def get_nxs_format(filepath, nxs_format='auto'):
     """
-    The format of a measured NeXus file (--nxs_format): 'image' (a 2D detector image, e.g. D22) or 'isis_sans2d'
-    (raw ISIS SANS2D TOF histograms); 'auto' recognises raw SANS2D files by raw_data_1/beamline.
+    The format of a measured NeXus file (--nxs_format): 'image' (a 2D detector image, e.g. D22), 'isis_sans2d' (raw
+    ISIS SANS2D TOF events/histograms) or 'csns' (CSNS TOF histograms, csns/instrument/module*); 'auto' recognises
+    raw SANS2D files by raw_data_1/beamline and CSNS files by csns/instrument.
     """
     if nxs_format not in NXS_FORMATS:
         raise ValueError(f"Unknown NeXus format '{nxs_format}', expected one of {NXS_FORMATS}.")
     if nxs_format != 'auto':
         return nxs_format
-    return 'isis_sans2d' if is_isis_sans2d_raw(filepath) else 'image'
+    if is_isis_sans2d_raw(filepath):
+        return 'isis_sans2d'
+    with h5py.File(filepath, 'r') as file:
+        return 'csns' if 'csns/instrument' in file else 'image'
 
 
 def sans2d_rear_pixel_row(detector_ids):
@@ -192,14 +167,15 @@ def sans2d_rear_pixel_row(detector_ids):
 SANS2D_LOGS = ('Rear_Det_Z', 'Rear_Det_X', 'Front_Det_Z', 'Front_Det_X', 'Front_Det_Rot', 'Ry')
 
 
-def read_sans2d(filepath, positions=None):
+def read_sans2d(filepath):
     """
     Read a raw ISIS SANS2D NeXus file with scippnexus (review A-07): a scipp DataGroup with
 
     - ``data``: the detection events of the rear detector in the in-memory form of the TOF events of mg_run
       (event_nexus.tof_events): binned by detector_number (= ix * 120 + iy, the [ix, iy] layout of read_sans2d_raw),
       events with weight 1, ``tof`` [s] (event_time_offset: time since the proton pulse) and ``event_time_zero``
-      (the pulse time); with positions (Detector.get_pixel_positions order) the ``position`` coordinate;
+      (the pulse time); the ``position`` coordinate is NaN (the file has no geometry: the caller attaches the pixel
+      positions of the instrument, Detector.get_pixel_positions);
     - ``monitors``: the monitor histograms (``monitor_1`` ... ``monitor_8``, counts per time_of_flight bin);
     - ``proton_charge`` [uAh] (total), ``proton_charge_per_pulse`` (framelog, per pulse time), ``good_frames``,
       ``duration`` [s] (where present in the file);
@@ -248,8 +224,7 @@ def read_sans2d(filepath, positions=None):
     pixel, row = sans2d_rear_pixel_row(ids[rear])
     n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
     from .event_nexus import tof_events
-    if positions is None:
-        positions = np.full((n_x * n_y, 3), np.nan)
+    positions = np.full((n_x * n_y, 3), np.nan)
     out['data'] = tof_events((pixel * n_y + row).astype(np.int32), tof[rear], None, positions,
                              event_time_zero=sc.array(dims=['event'], values=events.coords['event_time_zero'].values[rear],
                                                       unit=events.coords['event_time_zero'].unit))
@@ -261,21 +236,15 @@ def read_sans2d(filepath, positions=None):
 _TOF_UNIT_TO_SECONDS = {'µs': 1e-6, 'us': 1e-6, 'ns': 1e-9, 'ms': 1e-3, 's': 1.0}
 
 
-def read_sans2d_events(filepath, positions=None):
+def read_sans2d_events(filepath):
     """
     The rear-detector detection events of a raw ISIS SANS2D NeXus file (read_sans2d(...)['data']): the in-memory form
     of the TOF events of mg_run (event_nexus.tof_events), binned by detector_number (= ix * 120 + iy, the [ix, iy]
     layout of read_sans2d_raw), events with weight 1, tof [s] and event_time_zero.
 
-    Parameters
-    ----------
-    filepath : str
-        Path to the raw NeXus file.
-    positions : ndarray, optional
-        Pixel positions (512 * 120, 3) [m] in the order of detector_number (Detector.get_pixel_positions), attached as
-        the 'position' coordinate.
+    The ``position`` coordinate is NaN: attach the pixel positions of the instrument (Detector.get_pixel_positions).
     """
-    return read_sans2d(filepath, positions)['data']
+    return read_sans2d(filepath)['data']
 
 
 def read_sans2d_tof_counts(filepath):
@@ -300,9 +269,10 @@ def read_sans2d_tof_counts(filepath):
     events = dg['data']
     hist = events.hist(tof=sc.array(dims=['tof'], values=tof_edges, unit='s'))
     n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
-    counts = np.rint(hist.values).astype(np.int64).reshape(n_x, n_y, len(tof_edges) - 1)
+    counts = np.rint(hist.values).astype(np.int64).reshape(n_x * n_y, len(tof_edges) - 1)
     return {
         'counts': counts,
+        'detector_number': np.arange(n_x * n_y),
         'tof_edges': tof_edges,
         'duration': duration,
         'proton_charge': proton_charge,
@@ -318,9 +288,10 @@ def read_sans2d_raw(filepath):
     Returns
     -------
     dict
-        - ``counts``: int array [ix, iy, TOF bin] of shape (512, 120, number of TOF bins) (summed over the periods),
-          ix along the tubes (+x), iy the tube row from the bottom (+y), the layout of the [ix, iy] detector images
-          (CoordinateTransform.rotate_detector_image, Detector.get_pixel_positions).
+        - ``counts``: int array [pixel, TOF bin] of shape (512 * 120, number of TOF bins) (summed over the periods),
+          pixel = ix * 120 + iy with ix along the tubes (+x), iy the tube row from the bottom (+y): the flat pixel
+          order of the sans2d detector (Detector.get_pixel_positions).
+        - ``detector_number``: the pixel numbers of the rows of counts (0 ... 512 * 120 - 1).
         - ``tof_edges``: TOF bin edges [s] (raw ISIS TOF, from the proton pulse).
         - ``duration``: measurement duration [s] (None if not in the file).
         - ``proton_charge``: [uAh] (None if not in the file).
@@ -357,13 +328,91 @@ def read_sans2d_raw(filepath):
     n_x, n_y = SANS2D_REAR_DETECTOR_PIXELS
     if np.any((pixel < 0) | (pixel >= n_x) | (row < 0) | (row >= n_y)):
         raise ValueError(f"{filepath}: rear-detector IDs outside the {n_x} x {n_y} pixel tube detector.")
-    image = np.zeros((n_x, n_y, counts.shape[-1]), dtype=counts.dtype)
-    np.add.at(image, (pixel, row), counts)
+    image = np.zeros((n_x * n_y, counts.shape[-1]), dtype=counts.dtype)
+    np.add.at(image, pixel * n_y + row, counts)
     return {
         'counts': image,
+        'detector_number': np.arange(n_x * n_y),
         'tof_edges': tof_edges,
         'duration': duration,
         'proton_charge': proton_charge,
         'rear_detector_distance': rear_detector_z * 1e-3 if rear_detector_z is not None else None,  # mm -> m
         'title': title,
     }
+
+
+def read_csns_tof_counts(filepath, modules=None):
+    """
+    The time-of-flight histograms of the detector modules of a CSNS NeXus file (VSANS, BL14):
+    csns/instrument/<module>/histogram_data (rows: the pixels in the order of pixel_id flattened, columns: TOF bins),
+    pixel_id, time_of_flight (bin edges [us], the time since T0, not folded).
+
+    Parameters
+    ----------
+    filepath : str
+        Path to the file (detector.nxs of a run).
+    modules : list of str, optional
+        The modules to read (e.g. the D3 banks ['module31', 'module32']); default: every module with histograms.
+
+    Returns
+    -------
+    dict
+        ``counts`` (int, (pixels, TOF bins), the modules one after the other), ``detector_number`` (the CSNS pixel_id
+        of every row), ``tof_edges`` [s] (the same for all modules), ``modules``, ``duration`` [s] (from the start and
+        end times, None if absent), ``proton_charge`` (the file's value, None if absent), ``frequency_ratio``
+        (csns/Freq_ratio: 2 for frame skipping), ``title`` (the run number).
+    """
+    from datetime import datetime
+    with h5py.File(filepath, 'r') as file:
+        if 'csns/instrument' not in file:
+            raise KeyError(f"{filepath} is not a CSNS NeXus file (no csns/instrument).")
+        instrument = file['csns/instrument']
+        available = [name for name in instrument if 'histogram_data' in instrument[name]]
+        names = list(modules) if modules else available
+        counts, numbers, tof_edges = [], [], None
+        for name in names:
+            if name not in available:
+                raise KeyError(f"{filepath}: no histograms of the module {name} (available: {available})")
+            group = instrument[name]
+            edges = np.asarray(group['time_of_flight'][()], dtype=np.float64) * 1e-6   # us -> s
+            if tof_edges is None:
+                tof_edges = edges
+            elif len(edges) != len(tof_edges) or not np.array_equal(edges, tof_edges):
+                raise ValueError(f"{filepath}: the modules have different time_of_flight bins.")
+            hist = np.asarray(group['histogram_data'][()])
+            ids = np.asarray(group['pixel_id'][()]).reshape(-1)
+            if hist.shape != (len(ids), len(edges) - 1):
+                raise ValueError(f"{filepath}: {name}/histogram_data has the shape {hist.shape}, expected (pixels "
+                                 f"{len(ids)}, TOF bins {len(edges) - 1}).")
+            counts.append(hist.astype(np.int64))
+            numbers.append(ids)
+        csns = file['csns']
+        text = lambda key: (_first_value(csns[key]) if key in csns else None)
+        duration = None
+        start, end = text('start_time_utc'), text('end_time_utc')
+        if start and end:
+            try:
+                duration = (datetime.fromisoformat(str(end).strip()) - datetime.fromisoformat(str(start).strip())).total_seconds()
+            except ValueError:
+                duration = None
+        proton_charge = float(_first_value(csns['proton_charge'])) if 'proton_charge' in csns else None
+        frequency_ratio = float(_first_value(csns['Freq_ratio'])) if 'Freq_ratio' in csns else None
+        title = str(text('run_no') or '')
+    return {'counts': np.concatenate(counts), 'detector_number': np.concatenate(numbers), 'tof_edges': tof_edges,
+            'modules': names, 'duration': duration, 'proton_charge': proton_charge, 'frequency_ratio': frequency_ratio,
+            'rear_detector_distance': None, 'title': title}
+
+
+def read_tof_counts(filepath, nxs_format='auto', modules=None):
+    """
+    The measured counts per (pixel, TOF bin) of a TOF NeXus file in the common form of the readers: a dict with
+    ``counts`` (pixels, TOF bins), ``detector_number`` (the file's pixel numbers of the rows; Detector.flat_index_of
+    places them), ``tof_edges`` [s] and the run metadata (duration, proton_charge, rear_detector_distance, title).
+    """
+    nxs_format = get_nxs_format(filepath, nxs_format)
+    if nxs_format == 'isis_sans2d':
+        return read_sans2d_tof_counts(filepath)
+    if nxs_format == 'csns':
+        return read_csns_tof_counts(filepath, modules)
+    raise ValueError(f"{filepath}: a TOF comparison needs measured TOF data ({', '.join(TOF_NXS_FORMATS)}), but the file "
+                     f"is read as '{nxs_format}' (--nxs_format).")

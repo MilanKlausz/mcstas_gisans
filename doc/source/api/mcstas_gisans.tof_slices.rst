@@ -14,6 +14,7 @@
       mcpl_tof_limits
       particles_reaching_slices
       pixel_path_lengths
+      pixel_q_widths
       read_intensity_factor_spectrum
       slice_q_edges
       tof_bin_wavelengths

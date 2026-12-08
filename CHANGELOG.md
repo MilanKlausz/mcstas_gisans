@@ -13,6 +13,10 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- CSNS VSANS measured data (`--nxs_format csns`, recognised by `csns/instrument`): the TOF histograms of the detector
+  modules (`nexus_reader.read_csns_tof_counts`); `mg_fit --wavelength_slice` and `mg_plot` compare them with
+  simulations of `csns_vsans` (the two D3 banks, placed by the CSNS pixel numbers). The TOF wavelength slices, their
+  default Q grid, the exit-angle bands and `--simulate_mask_angle_range` work on detectors of banks.
 - Detectors of several flat banks (review B-01/B-02, `geometry.py`): an instrument's `detector` can be one panel (as
   before), `banks` (each with `centre`, `size`/`pixel_size`, `pixels`, optional `modules`/`module_gap`, explicit pixel
   centres, `rotation`/`tilt`, `first_detector_number`), vectors (`origin`, `x_axis`, `y_axis`), or a NeXus geometry
@@ -269,6 +273,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- The measured-data readers only read (review C-06): `read_nexus_data` (which rotated the image and attached Q edges) is
+  replaced by `read_nexus_raw` + `Instrument.image_in_sample_frame`; `read_sans2d_raw` / `read_sans2d_tof_counts`
+  return the counts per pixel `(pixels, TOF bins)` with `detector_number` (instead of `[ix, iy, TOF bin]`);
+  `read_sans2d` / `read_sans2d_events` no longer take `positions` (the caller attaches the instrument's). Results are
+  unchanged (a SANS2D TOF fit gives an identical fit_summary.csv).
 - `csns_vsans`: the detector is the two D3 banks (`module31` at -x, `module32` at +x, 64 tubes x 250 pixels each,
   modules of 16 tubes with 2 mm gaps, 6.4 mm between the banks) in the layout of the CSNS reduction script, with the
   CSNS pixel numbers; `direct_beam_centre_offset` is the centre of the two banks relative to the beam (default from the

@@ -139,6 +139,28 @@ class Detector:
         """Shape of a pixel histogram: the detector image (nx, ny) of the single panel, else (n_pixels,)."""
         return (self.pixels_x_nexus, self.pixels_y_nexus) if self.single_panel else (self.n_pixels,)
 
+    def facility_numbers(self) -> Optional[npt.NDArray[np.int64]]:
+        """The facility pixel numbers of all pixels in the flat order, if every bank has them (first_detector_number
+        or a NeXus detector_number), else None."""
+        numbers = [bank.facility_numbers() for bank in self.banks]
+        return None if any(n is None for n in numbers) else np.concatenate(numbers)
+
+    def flat_index_of(self, detector_numbers: npt.NDArray) -> Tuple[npt.NDArray[np.int64], npt.NDArray[np.bool_]]:
+        """
+        The flat pixel indices of the pixel numbers of a measured file, and whether each number is a pixel of the
+        detector. With facility numbers (geometry.py first_detector_number, NeXus detector_number) they are matched;
+        without them the numbers of the file are the flat indices (e.g. the SANS2D reader's ix * 120 + iy).
+        """
+        numbers = np.asarray(detector_numbers, dtype=np.int64).reshape(-1)
+        facility = self.facility_numbers()
+        if facility is None:
+            found = (numbers >= 0) & (numbers < self.n_pixels)
+            return np.where(found, numbers, 0), found
+        order = np.argsort(facility)
+        position = np.clip(np.searchsorted(facility[order], numbers), 0, len(facility) - 1)
+        found = facility[order][position] == numbers
+        return np.where(found, order[position], 0), found
+
     def __getattr__(self, name):
         if name in _PANEL_ATTRIBUTES:
             raise ValueError(f"This analysis needs a single flat detector panel facing the beam; the detector has the "

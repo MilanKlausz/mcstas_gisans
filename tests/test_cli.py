@@ -27,7 +27,7 @@ def test_cli_missing_args(script):
 def test_nxs_data_path_option_present_in_all_nxs_reading_clis():
     """
     --nxs_data_path lets a user override the hard-coded HDF5 paths tried by
-    nexus_reader.read_nexus_data(). Every CLI that reads a --nxs file should
+    nexus_reader.read_nexus_raw(). Every CLI that reads a --nxs file should
     expose it.
     """
     from mcstas_gisans.fit_cli import create_fit_parser

@@ -4,7 +4,13 @@ Tests for nexus_reader module
 import os
 import numpy as np
 import pytest
-from mcstas_gisans.nexus_reader import read_nexus_data, read_nexus_duration, warn_if_duration_mismatch
+from mcstas_gisans.nexus_reader import read_nexus_raw, read_nexus_duration, warn_if_duration_mismatch
+
+
+def read_nexus_data(filepath, instrument, data_path=None, scale_factor=None):
+    """The reader (raw image) and the shared interpretation (review C-06), as mg_fit / mg_plot use them."""
+    return instrument.image_in_sample_frame(read_nexus_raw(filepath, data_path), scale_factor)
+
 from mcstas_gisans.instrument import Instrument
 from mcstas_gisans.instrument_defaults import instrument_defaults
 

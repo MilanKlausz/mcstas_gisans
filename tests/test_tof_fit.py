@@ -85,8 +85,9 @@ def test_sans2d_reader_maps_the_detector_ids_to_the_tube_image(tmp_path):
     assert get_nxs_format(path) == 'isis_sans2d'
     assert read_nexus_duration(path) == pytest.approx(1234.0)
     data = read_sans2d_raw(path)
-    image = data['counts']
-    assert image.shape == (512, 120, 3)
+    assert data['counts'].shape == (512 * 120, 3)   # pixel list, flat order ix * 120 + iy (review C-06)
+    np.testing.assert_array_equal(data['detector_number'], np.arange(512 * 120))
+    image = data['counts'].reshape(512, 120, 3)
     for (detector_id, ix, iy), row in zip(spectra, counts):
         if ix is not None:
             np.testing.assert_array_equal(image[ix, iy], row)
@@ -444,6 +445,7 @@ def test_mg_fit_reads_the_events_not_the_acquisition_histograms(tmp_path):
             events[name] = data
         events['event_time_offset'].attrs['units'] = 'microsecond'
     data = read_sans2d_tof_counts(path)
+    data['counts'] = data['counts'].reshape(512, 120, -1)
     assert data['counts'][0, 0].tolist() == [1, 1]     # detector ID 1100000: pixel 0, tube row 0
     assert data['counts'][5, 1].tolist() == [0, 2]     # 1101005: pixel 5, row 1
     assert data['counts'].sum() == 4

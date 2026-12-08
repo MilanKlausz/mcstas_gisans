@@ -775,7 +775,12 @@ comparison plot per slice (the slices after the first with the suffix
 simulated Q histogram of every slice (``.npz``, readable by ``mg_plot``).
 
 Measured data: raw ISIS SANS2D NeXus files are read (the rear tube detector,
-recognised by ``raw_data_1/beamline`` or with ``--nxs_format isis_sans2d``).
+recognised by ``raw_data_1/beamline`` or with ``--nxs_format isis_sans2d``), and
+CSNS VSANS files (the TOF histograms of the detector modules, recognised by
+``csns/instrument`` or with ``--nxs_format csns``; with ``--instrument csns_vsans``
+the two D3 banks ``module31`` and ``module32`` are read and placed by their pixel
+numbers, see :doc:`instrument_definition`). For CSNS frame skipping give the
+recorded window with ``--tof_frame_period 80 --tof_frame_start 16.733``.
 For example, run 60998 (100 nm silica on silicon, 0.328°) in the slice
 6.5–7.5 Å, with a McStas beam of the measurement:
 

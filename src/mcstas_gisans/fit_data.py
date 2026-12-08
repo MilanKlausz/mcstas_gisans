@@ -9,7 +9,7 @@ from .exposure import equivalent_experiment_time
 from .fit_loss import band_description, has_qz_band, qz_band_indices
 from .input_output import get_particles
 from .masking import apply_mask, exit_angle_band_pixels, get_mask
-from .nexus_reader import read_nexus_data, warn_if_duration_mismatch
+from .nexus_reader import read_nexus_raw, warn_if_duration_mismatch
 from .parameters import angle_window_extent, angle_window_margin, build_instrument
 from .preconditioning import precondition
 
@@ -65,7 +65,10 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
     hist_list = []
     y_edges_nxs, z_edges_nxs = None, None
     for path in nxs_paths:
-        hist, _, y_edges_nxs, z_edges_nxs = read_nexus_data(path, instrument, data_path=nxs_data_path)
+        try:
+            hist, _, y_edges_nxs, z_edges_nxs = instrument.image_in_sample_frame(read_nexus_raw(path, nxs_data_path))
+        except ValueError as error:
+            raise ValueError(f"{path}: {error}") from None
         logger.info(f"  {path}: shape={hist.shape}, counts={np.sum(hist):.0f}")
         hist_list.append(hist)
 
@@ -117,27 +120,39 @@ def prepare_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np.nda
 
 
 
-def _set_mask_angle_range(args: Any, instrument: Any, pixel_mask: np.ndarray) -> None:
+def _set_mask_angle_range(args: Any, instrument: Any, pixel_mask: np.ndarray, raw: bool = False) -> None:
     """
     --simulate_mask_angle_range: the range enclosing the unmasked (True) detector pixels of pixel_mask (rotated detector
-    image [iy_BA, iz_BA]) as seen from the sample centre; with --simulate_mask_angle_range_factor auto every neutron gets
-    its own window of directions that can reach it (neutron_angle_windows, in process_particles), with a numeric factor
-    the range scaled by it is simulated.
+    image [iy_BA, iz_BA]; with raw, the pixels in the flat detector order of the ray tracing, any detector) as seen from
+    the sample centre; with --simulate_mask_angle_range_factor auto every neutron gets its own window of directions
+    that can reach it (neutron_angle_windows, in process_particles), with a numeric factor the range scaled by it is
+    simulated.
     """
-    args.mask_angle_range = list(instrument.get_masked_angle_range(pixel_mask))
+    detector = instrument.detector
+    if raw and detector.single_panel:
+        pixel_mask, raw = detector.coords.rotate_detector_image(np.asarray(pixel_mask).reshape(detector.histogram_shape)), False
+    if raw:
+        selected = np.flatnonzero(np.asarray(pixel_mask, dtype=bool).reshape(-1))
+        angle_range = lambda factor=1.0: detector.get_pixels_angle_range(selected, factor)
+    else:
+        angle_range = lambda factor=1.0: instrument.get_masked_angle_range(pixel_mask, factor=factor)
+    args.mask_angle_range = list(angle_range())
     factor = getattr(args, 'simulate_mask_angle_range_factor', 'auto')
     if factor == 'auto':
         args.angle_window_region = list(args.mask_angle_range)
         args.angle_range = args.mask_angle_range  # replaced by the union of the windows (_set_simulated_angle_range)
     else:
         args.angle_window_region = None  # (args2 of a joint fit is a copy of args)
-        args.angle_range = list(instrument.get_masked_angle_range(pixel_mask, factor=factor))
+        args.angle_range = list(angle_range(factor))
     fmt = lambda r: f"horiz=[{r[0]:.4f}, {r[1]:.4f}], vert=[{r[2]:.4f}, {r[3]:.4f}]"
     logger.info(f"Mask angle range [deg] (the unmasked pixels seen from the sample centre): {fmt(args.mask_angle_range)}"
                 + ("" if factor == 'auto' else f"; simulated with factor {factor:g}: {fmt(args.angle_range)}"))
     # the unmasked pixels in the raw detector frame of the ray tracing (run.directions_reaching_region): the
     # outgoing directions aimed only at masked pixels are not simulated (unless --keep_masked_directions)
-    args.direction_keep_pixels = None if getattr(args, 'keep_masked_directions', False) else raw_pixel_mask(instrument, pixel_mask)
+    if getattr(args, 'keep_masked_directions', False):
+        args.direction_keep_pixels = None
+    else:
+        args.direction_keep_pixels = np.asarray(pixel_mask, dtype=bool).reshape(-1) if raw else raw_pixel_mask(instrument, pixel_mask)
 
 
 
@@ -212,36 +227,41 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
     """
     from .instrument import Instrument
     from .instrument_defaults import get_instrument_parameters
-    from .nexus_reader import get_nxs_format, read_sans2d_tof_counts
+    from .nexus_reader import read_tof_counts
     from .tof_slices import (build_wavelength_slices, intensity_factors_of_tof_bins, read_intensity_factor_spectrum,
                              tof_bin_wavelengths)
 
     instr_params = get_instrument_parameters(args)
     instrument = Instrument(instr_params, args.alpha, None, sample_normal_of(args), args.wfm, args.no_gravity)
-    detector_shape = (instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus)
+    detector = instrument.detector
+    modules = [bank.name for bank in detector.banks] if len(detector.banks) > 1 else None
 
     nxs_paths = args.nxs if isinstance(args.nxs, list) else [args.nxs]
     logger.info(f"Loading experimental TOF data from {len(nxs_paths)} file(s):")
     counts, tof_edges = None, None
     for path in nxs_paths:
-        nxs_format = get_nxs_format(path, getattr(args, 'nxs_format', 'auto'))
-        if nxs_format != 'isis_sans2d':
-            raise ValueError(f"{path}: --wavelength_slice compares measured TOF events (--nxs_format isis_sans2d), "
-                             f"but the file is read as '{nxs_format}'.")
-        data = read_sans2d_tof_counts(path)
-        if data['counts'].shape[:2] != detector_shape:
-            raise ValueError(f"The detector of {path} has {data['counts'].shape[:2]} pixels, but the instrument detector "
-                             f"has {detector_shape} (see --instrument_detector_pixels).")
+        data = read_tof_counts(path, getattr(args, 'nxs_format', 'auto'), modules)
+        # place the pixels of the file in the detector (the shared code, not the reader: review C-06)
+        index, found = detector.flat_index_of(data['detector_number'])
+        if not np.all(found):
+            raise ValueError(f"{path}: {int(np.count_nonzero(~found))} pixel numbers of the file are not pixels of the "
+                             f"instrument detector (e.g. {data['detector_number'][~found][:3].tolist()}); check -i and "
+                             "the detector definition (first_detector_number).")
+        if len(np.unique(index)) != detector.n_pixels:
+            raise ValueError(f"{path}: the file has {len(np.unique(index))} of the {detector.n_pixels} pixels of the "
+                             "instrument detector.")
+        placed = np.zeros((detector.n_pixels, data['counts'].shape[-1]), dtype=np.int64)
+        np.add.at(placed, index, data['counts'])
         if tof_edges is None:
-            tof_edges, counts = data['tof_edges'], data['counts'].astype(np.int64)
+            tof_edges, counts = data['tof_edges'], placed
         elif len(data['tof_edges']) != len(tof_edges) or not np.allclose(data['tof_edges'], tof_edges):
             raise ValueError(f"The TOF bins of {path} differ from those of {nxs_paths[0]}: the files cannot be summed.")
         else:
-            counts += data['counts']
-        distance = data['rear_detector_distance']
-        logger.info(f"  {path}: '{data['title']}', {data['counts'].sum():.0f} counts on the detector, "
+            counts += placed
+        distance = data.get('rear_detector_distance')
+        logger.info(f"  {path}: '{data['title']}', {placed.sum():.0f} counts on the detector, "
                     f"{len(tof_edges) - 1} TOF bins {tof_edges[0] * 1e3:.4g}-{tof_edges[-1] * 1e3:.4g} ms"
-                    + (f", duration {data['duration']:.0f} s" if data['duration'] is not None else '')
+                    + (f", duration {data['duration']:.0f} s" if data.get('duration') is not None else '')
                     + (f", sample-detector distance {distance:.4f} m" if distance is not None else ''))
         if distance is not None and abs(distance - instrument.sample_detector_distance) > 0.002:
             logger.warning(f"WARNING: the sample-detector distance of {path} ({distance:.4f} m) differs from that of the "
@@ -260,7 +280,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
                     f"bins {wavelength_slice.z_edges[0]:.5g} to {wavelength_slice.z_edges[-1]:.5g} 1/nm "
                     f"({'--qy_bins/--qz_bins' if getattr(args, 'qy_bins', None) or getattr(args, 'qz_bins', None) else 'uniform, one pixel wide at the slice centre, covering the slice'})")
     args.tof_bin_edges = tof_edges[first_bin:last_bin + 1]
-    measured = counts.reshape(-1, counts.shape[-1])[:, first_bin:last_bin].astype(np.float64)
+    measured = counts[:, first_bin:last_bin].astype(np.float64)
     logger.info(f"Wavelength of the TOF bins: lambda = h t / (m (L1 + L2)), L1 = {source_sample_distance:g} m, L2 = sample-pixel "
                 f"distance; TOF bins {first_bin}-{last_bin - 1} ({args.tof_bin_edges[0] * 1e3:.4g}-{args.tof_bin_edges[-1] * 1e3:.4g} ms) "
                 f"are simulated")
@@ -273,9 +293,9 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
                     f"{spectrum[0][0]:g}-{spectrum[0][-1]:g} AA; the factor at the centre of the slices: "
                     + ", ".join(f"{np.interp(0.5 * (a + b), *spectrum):.4g}" for a, b in args.wavelength_slice))
     profile_band = getattr(args, 'band_exit_angle', None)
-    all_pixels = np.ones(instrument.detector.pixels_x_nexus * instrument.detector.pixels_y_nexus, dtype=bool)
+    all_pixels = np.ones(detector.n_pixels, dtype=bool)
 
-    used_pixels = np.zeros(detector_shape, dtype=bool)
+    used_pixels = np.zeros(detector.histogram_shape, dtype=bool)
     for wavelength_slice in slices:
         centre = 0.5 * (wavelength_slice.lambda_min + wavelength_slice.lambda_max)
         if mask_band is not None:
@@ -323,7 +343,7 @@ def prepare_tof_experimental_data(args: Any) -> Tuple[np.ndarray, np.ndarray, np
 
     if getattr(args, 'simulate_mask_angle_range', False):
         # the detector pixels with a TOF bin of a slice in an unmasked Q bin
-        _set_mask_angle_range(args, instrument, instrument.detector.coords.rotate_detector_image(used_pixels))
+        _set_mask_angle_range(args, instrument, used_pixels, raw=True)
     else:
         args.direction_keep_pixels = None
 

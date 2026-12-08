@@ -86,6 +86,7 @@ def get_overlay_plot_axes(column: int = 2) -> Tuple[List[plt.Axes], plt.Axes]:
     link_axes(axes_top, axes_bottom)
     return axes_top, axes_bottom
 
+DEFAULT_TOF_Q_BINS = 128  # Q bins per axis of event plots of detectors of banks without --wavelength_slice
 PLOT_DEFAULTS = {'instrument': 'd22', 'alpha': 0.0, 'sample_normal': [0.0, 1.0, 0.0], 'wavelength': 6.0}
 
 
@@ -224,6 +225,9 @@ def _default_tof_q_edges(args: Any, instrument: Any, scipp_da: Any, y_edges: np.
     event_qy, event_qz = events.coords['Qy'].values * 10.0, events.coords['Qz'].values * 10.0
     pad = lambda lo, hi: (lo - 1e-9 * max(1.0, abs(hi - lo)), hi + 1e-9 * max(1.0, abs(hi - lo)))
     origin = "number of pixel bins over the extent of the events (no --wavelength_slice)"
+    if y_edges is None or z_edges is None:   # a detector of banks: no pixel grid in the sample frame
+        y_edges = z_edges = np.zeros(DEFAULT_TOF_Q_BINS + 1)
+        origin = f"{DEFAULT_TOF_Q_BINS} bins over the extent of the events (no --wavelength_slice; detector of banks)"
     return [(np.linspace(*pad(np.nanmin(event_qy), np.nanmax(event_qy)), len(y_edges)), origin),
             (np.linspace(*pad(np.nanmin(event_qz), np.nanmax(event_qz)), len(z_edges)), origin)]
 
@@ -241,7 +245,8 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
     """
     from .instrument import Instrument
     from .instrument_defaults import get_nxs_instrument_parameters
-    from .nexus_reader import get_nxs_format, read_nexus_data, read_sans2d_events, warn_if_duration_mismatch
+    from .nexus_reader import (TOF_NXS_FORMATS, get_nxs_format, read_csns_tof_counts, read_nexus_raw,
+                               read_sans2d_events, warn_if_duration_mismatch)
 
     datasets = []
     nxs_sum = 0.0
@@ -258,22 +263,53 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
 
     nxs_labels = args.nxs_label if args.nxs_label else [os.path.basename(f) for f in args.nxs]  # default to the file name
     for nxs_filename, nxs_label in zip(args.nxs, nxs_labels):
-        if get_nxs_format(nxs_filename, getattr(args, 'nxs_format', 'auto')) == 'isis_sans2d':
+        nxs_format = get_nxs_format(nxs_filename, getattr(args, 'nxs_format', 'auto'))
+        if nxs_format in TOF_NXS_FORMATS:
             if not nxs_instrument.is_tof_instrument:
-                sys.exit(f"{nxs_filename} is a raw ISIS SANS2D file (TOF event data): it needs a TOF instrument "
-                         f"(--instrument sans2d, or a sans2d simulation file).")
-            positions = nxs_instrument.detector.get_pixel_positions(nxs_instrument.sample_detector_distance)
-            events = read_sans2d_events(nxs_filename, positions=positions)
-            y_edges, z_edges = nxs_instrument.get_q_pixel_limits(settings['wavelength'])
+                sys.exit(f"{nxs_filename} holds TOF data ({nxs_format}): it needs a TOF instrument "
+                         f"(--instrument sans2d / csns_vsans, or a simulation file of one).")
+            events = _measured_tof_events(nxs_filename, nxs_format, nxs_instrument)
+            y_edges, z_edges = (nxs_instrument.get_q_pixel_limits(settings['wavelength'])
+                                if nxs_instrument.detector.single_panel else (None, None))
             hist, hist_error, y_edges, z_edges = _tof_events_to_q_histogram(args, nxs_instrument, events, y_edges, z_edges)
         else:
-            hist, hist_error, y_edges, z_edges = read_nexus_data(nxs_filename, nxs_instrument, data_path=getattr(args, 'nxs_data_path', None))
+            hist, hist_error, y_edges, z_edges = nxs_instrument.image_in_sample_frame(
+                read_nexus_raw(nxs_filename, getattr(args, 'nxs_data_path', None)))
         warn_if_duration_mismatch([nxs_filename], getattr(args, 'experiment_time', None), label=nxs_filename)
         if not datasets:
             nxs_sum = np.sum(hist)  # --normalise_to_nxs uses the first NeXus file
         logger.debug(f"{nxs_filename} sum: {np.sum(hist)}")
         datasets.append((hist, hist_error, y_edges, z_edges, nxs_label))
     return datasets, nxs_sum
+
+
+def _measured_tof_events(filepath: str, nxs_format: str, instrument: Any) -> Any:
+    """
+    The measured TOF data of a file in the in-memory event form (event_nexus.tof_events) with the pixel positions of
+    the instrument (the readers do not interpret: review C-06): the SANS2D events, or the CSNS histograms as one event
+    per non-empty (pixel, TOF bin) at the bin centre with the counts as weight.
+    """
+    import scipp as sc
+    from .event_nexus import tof_events
+    from .nexus_reader import read_csns_tof_counts, read_sans2d_events
+    detector = instrument.detector
+    positions = detector.get_pixel_positions(instrument.sample_detector_distance)
+    if nxs_format == 'isis_sans2d':
+        events = read_sans2d_events(filepath)
+        if events.sizes['detector_number'] != detector.n_pixels:
+            raise ValueError(f"{filepath}: {events.sizes['detector_number']} pixels, the instrument detector has {detector.n_pixels}.")
+        events.coords['position'] = sc.vectors(dims=['detector_number'], values=positions, unit='m')
+        return events
+    modules = [bank.name for bank in detector.banks] if len(detector.banks) > 1 else None
+    data = read_csns_tof_counts(filepath, modules)
+    index, found = detector.flat_index_of(data['detector_number'])
+    if not np.all(found):
+        raise ValueError(f"{filepath}: pixel numbers that are not pixels of the instrument detector (check -i).")
+    pixel, tof_bin = np.nonzero(data['counts'])
+    centres = 0.5 * (data['tof_edges'][1:] + data['tof_edges'][:-1])
+    order = np.argsort(index[pixel], kind='stable')
+    return tof_events(index[pixel][order].astype(np.int32), centres[tof_bin][order],
+                      data['counts'][pixel, tof_bin][order].astype(np.float64), positions)
 
 
 def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], Optional[Tuple[Dict[str, Any], Dict[str, Any]]]]:
@@ -306,7 +342,8 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
             scipp_da = scipp_dg['data']
             wavelength = settings['wavelength']
 
-            y_edges, z_edges = instrument.get_q_pixel_limits(wavelength)
+            y_edges, z_edges = (instrument.get_q_pixel_limits(wavelength) if instrument.detector.single_panel
+                                else (None, None))
             if scipp_da.bins is not None:
                 # TOF / event data: Q per event
                 hist, hist_error, y_edges, z_edges = _tof_events_to_q_histogram(args, instrument, scipp_da, y_edges, z_edges)
