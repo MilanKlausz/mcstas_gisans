@@ -336,6 +336,102 @@ def test_instrument_definition_file(tmp_path):
     assert Instrument(params, 0.3, None, 1).detector.n_pixels == 12
 
 
+# --- the definition forms give identical detectors ---------------------------------------------------------------
+
+D3_OFFSET = (-0.02445, 0.002)
+D3_FIRST = {'module31': 1311000001, 'module32': 1321000001}
+D3_CENTRE_X = {'module31': -0.2782, 'module32': 0.2782}
+# per bank: 4 modules of 16 tubes (pitch 8.5 mm, 2 mm gaps), 250 pixels of 4 mm, centred on the bank centre
+D3_X_CENTRES = [-0.275 + m * 0.138 + (i + 0.5) * 0.0085 for m in range(4) for i in range(16)]
+D3_Y_CENTRES = [-0.5 + (j + 0.5) * 0.004 for j in range(250)]
+D3_COMMON = {'pixel_size': [0.0085, 0.004], 'resolution': [0.0, 0.008]}
+
+
+def _d3_forms(tmp_path):
+    """The CSNS VSANS D3 detector (two banks with module gaps) in every definition form, written independently from
+    its specification (not from the built-in definition)."""
+    forms = {'built-in': resolve_instrument_parameters('csns_vsans')['detector']}
+    forms['JSON file'] = resolve_instrument_parameters(_instrument_json(tmp_path / 'd3.json', {
+        'direct_beam_centre_offset': list(D3_OFFSET), 'pixels': [64, 250], 'modules': [4, 1], 'module_gap': [0.002, 0.0],
+        **D3_COMMON,
+        'banks': {name: {'centre': [D3_CENTRE_X[name], 0.0], 'first_detector_number': D3_FIRST[name]} for name in D3_FIRST}}))['detector']
+    forms['pixel centres'] = {'direct_beam_centre_offset': list(D3_OFFSET), **D3_COMMON, 'banks': {
+        name: {'centre': [D3_CENTRE_X[name], 0.0], 'x_pixel_centres': D3_X_CENTRES, 'y_pixel_centres': D3_Y_CENTRES,
+               'first_detector_number': D3_FIRST[name]} for name in D3_FIRST}}
+    forms['vectors'] = {**D3_COMMON, 'pixels': [64, 250], 'modules': [4, 1], 'module_gap': [0.002, 0.0], 'banks': {
+        name: {'origin': [D3_CENTRE_X[name] + D3_OFFSET[0], D3_OFFSET[1], 11.5], 'x_axis': [1, 0, 0], 'y_axis': [0, 1, 0],
+               'first_detector_number': D3_FIRST[name]} for name in D3_FIRST}}
+    write_nexus_geometry(tmp_path / 'd3.nxs', {
+        name: (np.array(D3_X_CENTRES) + D3_CENTRE_X[name] + D3_OFFSET[0], np.array(D3_Y_CENTRES) + D3_OFFSET[1], 11.5,
+               D3_FIRST[name]) for name in D3_FIRST})
+    forms['NeXus file (JSON)'] = resolve_instrument_parameters(_instrument_json(tmp_path / 'd3_nx.json', {
+        'nexus_geometry': 'd3.nxs', 'resolution': D3_COMMON['resolution']}))['detector']
+    return forms
+
+
+def _panel_forms(tmp_path):
+    """One flat panel with an offset (D22-like) in every definition form."""
+    size, pixels, offset, res = PANEL['size'], PANEL['pixels'], PANEL['direct_beam_centre_offset'], PANEL['resolution']
+    x_centres = [-size[0] / 2 + (i + 0.5) * size[0] / pixels[0] for i in range(pixels[0])]
+    y_centres = [-size[1] / 2 + (j + 0.5) * size[1] / pixels[1] for j in range(pixels[1])]
+    forms = {'single panel': dict(PANEL)}
+    forms['JSON file'] = resolve_instrument_parameters(_instrument_json(tmp_path / 'p.json', dict(PANEL)))['detector']
+    forms['one bank'] = {'resolution': res, 'direct_beam_centre_offset': offset,
+                         'banks': {'panel': {'size': size, 'pixels': pixels}}}
+    forms['pixel centres'] = {'resolution': res, 'direct_beam_centre_offset': offset, 'banks': {'panel': {
+        'x_pixel_centres': x_centres, 'y_pixel_centres': y_centres, 'pixel_size': [size[0] / pixels[0], size[1] / pixels[1]]}}}
+    forms['vectors'] = {'resolution': res, 'banks': {'panel': {
+        'origin': [offset[0], offset[1], 10.0], 'x_axis': [1, 0, 0], 'y_axis': [0, 1, 0], 'size': size, 'pixels': pixels}}}
+    write_nexus_geometry(tmp_path / 'p.nxs', {'panel': (np.array(x_centres) + offset[0], np.array(y_centres) + offset[1],
+                                                         10.0, 0)})
+    forms['NeXus file (JSON)'] = resolve_instrument_parameters(_instrument_json(tmp_path / 'p_nx.json', {
+        'nexus_geometry': 'p.nxs', 'resolution': res}))['detector']
+    return forms
+
+
+@pytest.mark.parametrize('case', ['panel', 'd3'])
+def test_every_definition_form_gives_the_same_detector(tmp_path, case):
+    """The same detector written in every form (single panel, banks with centre/modules, pixel centres, vectors, a
+    JSON instrument file, a NeXus geometry file referenced by a JSON file): the same pixels (positions, corners, order,
+    facility numbers, resolution), the same sample-frame extent and, with gravity and the resolution, the same pixel
+    for every neutron (same random numbers).
+    TODO: add a real ESS NeXus geometry file (SKADI) to this test when it is available; the NeXus form is tested
+    here with a synthetic file only."""
+    distance = 10.0 if case == 'panel' else 11.5
+    forms = _panel_forms(tmp_path) if case == 'panel' else _d3_forms(tmp_path)
+    detectors = {name: detector(params, distance=distance) for name, params in forms.items()}
+    reference_name, reference = next(iter(detectors.items()))
+    positions = reference.get_pixel_positions(distance)
+    if case == 'panel':
+        region = (-0.55, 0.6, -0.56, 0.53)
+    else:
+        assert positions[0, 0] < 0 < positions[-1, 0]   # module31 at -x
+        region = (-0.62, 0.58, -0.52, 0.53)
+    n = 20000
+    points = np.column_stack([RNG.uniform(*region[:2], n), RNG.uniform(*region[2:], n), np.full(n, distance)])
+    ref_pixel, ref_valid, ref_t = hits(reference, points)
+    assert 0.5 < ref_valid.mean() < 1.0   # some neutrons miss (outside, in the gaps)
+    for name, det in detectors.items():
+        if name == reference_name:
+            continue
+        assert det.n_pixels == reference.n_pixels, name
+        assert [b.n_pixels for b in det.banks] == [b.n_pixels for b in reference.banks], name
+        np.testing.assert_allclose(det.get_pixel_positions(distance), positions, rtol=0, atol=1e-12, err_msg=name)
+        for bank, ref_bank in zip(det.banks, reference.banks):
+            ix, iy = np.arange(bank.x.n)[::7], np.arange(bank.y.n)[::7]
+            np.testing.assert_allclose(bank.pixel_corners(*np.meshgrid(ix, iy, indexing='ij')),
+                                       ref_bank.pixel_corners(*np.meshgrid(ix, iy, indexing='ij')), atol=1e-12, err_msg=name)
+            assert tuple(bank.resolution) == tuple(ref_bank.resolution), name
+        if case == 'd3':
+            np.testing.assert_array_equal(det.facility_numbers(), reference.facility_numbers(), err_msg=name)
+        np.testing.assert_allclose(det.get_detector_angle_maximum(distance), reference.get_detector_angle_maximum(distance),
+                                   rtol=0, atol=1e-12, err_msg=name)
+        pixel, valid, t = hits(det, points)
+        np.testing.assert_array_equal(valid, ref_valid, err_msg=name)
+        np.testing.assert_array_equal(pixel[valid], ref_pixel[ref_valid], err_msg=name)
+        np.testing.assert_allclose(t[valid], ref_t[ref_valid], rtol=1e-12, err_msg=name)
+
+
 def test_instrument_argument_and_overrides(tmp_path):
     import argparse
     from mcstas_gisans.instrument_defaults import instrument_argument
