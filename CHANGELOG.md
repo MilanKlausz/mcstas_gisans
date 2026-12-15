@@ -151,7 +151,7 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regions defined by the exit angle relative to the specular direction
   (LOW <= alpha_f - alpha <= HIGH [deg]) instead of fixed Q ranges, for the
   compared pixels and for the band of the 1D Qy profile (instead of
-  `--q_min`/`--q_max`). The exit angle of a pixel is that of the Q conversion
+  `--qz_band`). The exit angle of a pixel is that of the Q conversion
   (with the gravity correction) at the wavelength; with `--wavelength_slice`
   at the centre of each slice, so the region follows the specular
   Qz = 2 k sin(alpha) from slice to slice and every TOF bin of a slice uses
@@ -198,7 +198,7 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   `--split_view` one split map per sample in the top row and the Qy profiles of
   the Qz band of all four datasets spanning the bottom row; the same figure
   function as the joint-fit comparison plots of `mg_fit`.
-- `mg_fit`: the losses of the 1D Qy profile of the Qz band `--q_min`/`--q_max`
+- `mg_fit`: the losses of the 1D Qy profile of the Qz band `--qz_band`
   (the 1D panel of the comparison plots: the unmasked pixels of the band summed
   per Qy bin) are computed next to the 2D losses and written to the log and the
   summaries (`poisson_deviance_1d`, `reduced_chi2_1d`, `log_residual_1d`);
@@ -279,6 +279,10 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- **Breaking:** the Qz band of the Qy profile is one option in `mg_fit` and `mg_plot`: `--qz_band QZ_MIN QZ_MAX`
+  [1/nm] replaces `--q_min`/`--q_max` (and `-q` of `mg_plot`); QZ_MIN <= QZ_MAX is required (equal values: the one Qz bin containing them, as before in `mg_plot`; in
+  `mg_fit` equal values were "no band" and are now a one-bin band). Defaults unchanged:
+  `mg_plot` 0.09 0.10, `mg_fit` no band (the 1D losses only with a band). Scripts must be updated (review F-03b).
 - `mg_plot` labels files without `--label`/`--nxs_label` by their file names (paths relative to their common
   directory where two files have the same name) instead of the full paths, which overlapped the subplot titles
   (review NEW-07).

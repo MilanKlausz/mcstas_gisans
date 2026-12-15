@@ -180,7 +180,7 @@ paper (3 hours, ``--experiment_time 10800``):
      --filename "${OUTPUT_FILE_PATH}.h5" --label "D22 simulation" \
      --nxs "${REPO}/data/paper/d22_measurement/073174.nxs" --nxs_label "D22 measurement" \
      --experiment_time 10800 --background 1.6 --intensity_min 1 --overlay \
-     --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --q_min 0.072 --q_max 0.102 \
+     --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --qz_band 0.072 0.102 \
      --plot_differences 1 --savename "${OUTPUT_FILE_PATH}_vs_measurement" --png
 
 ``mg_plot`` takes the instrument configuration (sample orientation, detector offset, incident angle) from the ``.h5``

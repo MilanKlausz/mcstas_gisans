@@ -111,8 +111,7 @@ mg_plot \
   --overlay \
   --z_plot_range -0.1 0.3 \
   --y_plot_range -0.3 0.3 \
-  --q_min 0.072 \
-  --q_max 0.102 \
+  --qz_band 0.072 0.102 \
   --plot_differences 1 \
   --wavelength $WAVELENGTH \
   --png \

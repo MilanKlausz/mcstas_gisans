@@ -14,7 +14,7 @@ def create_argparser():
                              "the previous best): per fit a split view of the full detector (measured | simulated expected "
                              "counts with the fitted background), below them the Qy profile of the fit's band with the "
                              "measured counts, one line per fit and the fitted Qy bins shaded. Needs the best_fit.h5 that "
-                             "mg_fit saves at the end of a fit (monochromatic fits). --q_min/--q_max given explicitly "
+                             "mg_fit saves at the end of a fit (monochromatic fits). --qz_band given explicitly "
                              "override the band; --y_plot_range, --z_plot_range, --intensity_min, --savename, --png/--pdf apply.")
     parser.add_argument('-f', '--filename', nargs = '*', help = 'Simulation file[s] of mg_run / mg_fit: .h5 (monochromatic detector images) or .nxs (TOF events).')
     parser.add_argument('-l', '--label', nargs = '*', help = 'Label for input[s] (default: the file names; paths relative to their common directory where two files have the same name).')
@@ -36,15 +36,14 @@ def create_argparser():
     plotParamGroup.add_argument('--multi2d', default=False, action='store_true', help = 'Create a figue with multiple subplots for 2D Q plots.')
     plotParamGroup.add_argument('--split_view', default=False, action='store_true', help = 'One 2D Q map of two datasets on a common colour scale: the first dataset for Qy < 0, the second for Qy > 0. The --nxs measurements come first, so with one --nxs file and one simulation the measurement is on the left and the simulation on the right.')
     plotParamGroup.add_argument('--individual_colorbars', default=False, action='store_true', help = 'Allow different individual colorbars for multiple 2D q plots.')
-    plotParamGroup.add_argument('-q', '--q_min', default=0.09, type=float, help = 'Vertical component of the Q values of interest. Used as the minimum of the range if q_max is provided as well.')
-    plotParamGroup.add_argument('--q_max', default=0.10, type=float, help = 'Maximum of the vertical component of the Q range of interest.')
+    plotParamGroup.add_argument('--qz_band', nargs=2, type=float, default=[0.09, 0.10], metavar=('QZ_MIN', 'QZ_MAX'), help='The Qz band [1/nm] whose Qy profile (the counts summed over the band, per Qy bin) is shown below the 2D maps: whole Qz bins, from the one containing QZ_MIN to the one containing QZ_MAX (equal values: one bin; default: 0.09 0.10).')
     add_plot_range_options(plotParamGroup)  # --y_plot_range, --z_plot_range, -m/--intensity_min
     plotParamGroup.add_argument('--plot_differences', default=0, type=int, help = 'With --overlay, plot a measure of the difference between the second and the first dataset (the first --nxs file, or the first simulation without --nxs): 0 - none, 1 - relative absolute difference, 2 - relative difference, 3 - normalised residuals')
 
     storedDataParamGroup = parser.add_argument_group('Stored data', 'Use stored data files for plotting or comparison.')
     storedDataParamGroup.add_argument('--nxs', nargs = '*', help = 'Measured NeXus file(s) to plot, each as its own dataset.')
     storedDataParamGroup.add_argument('--nxs_format', type=str, default='auto', choices=list(NXS_FORMATS), help = "Format of the --nxs file(s). image: a 2D detector image [x, y] (e.g. D22, see --nxs_data_path). isis_sans2d: a raw ISIS SANS2D NeXus file, read as event data (the detection events of the rear tube detector) and reduced like simulated TOF events (Q per event, --wavelength_slice); needs a TOF instrument (--instrument sans2d or a sans2d simulation file). csns: a CSNS NeXus file (VSANS) with TOF histograms, read as one weighted event per (pixel, TOF bin) and reduced the same way (--instrument csns_vsans). auto (default): raw SANS2D files are recognised by raw_data_1/beamline, CSNS files by csns/instrument, every other file is read as an image.")
-    storedDataParamGroup.add_argument('--nxs2', nargs='*', help='Joint (two-sample) figure: the measured NeXus file(s) of the second sample (summed). The --nxs files are then summed as the first sample, and two simulation files (--filename) are needed, the first for --nxs and the second for --nxs2 (each measurement is interpreted with the instrument configuration of its own simulation file). With --split_view: one split map per sample in the top row and the Qy profiles of the Qz band (--q_min, --q_max) of all four datasets in the bottom row; without it: the measured and the simulated maps of each sample in two rows above the profiles.')
+    storedDataParamGroup.add_argument('--nxs2', nargs='*', help='Joint (two-sample) figure: the measured NeXus file(s) of the second sample (summed). The --nxs files are then summed as the first sample, and two simulation files (--filename) are needed, the first for --nxs and the second for --nxs2 (each measurement is interpreted with the instrument configuration of its own simulation file). With --split_view: one split map per sample in the top row and the Qy profiles of the Qz band (--qz_band) of all four datasets in the bottom row; without it: the measured and the simulated maps of each sample in two rows above the profiles.')
     storedDataParamGroup.add_argument('--sample_labels', nargs=2, default=['Sample 1', 'Sample 2'], help='Joint figure (--nxs2): the names of the two samples (map titles and profile labels).')
     storedDataParamGroup.add_argument('--background2', default=None, type=float, help='Joint figure (--nxs2): the Poisson background of the second simulation (default: --background).')
     storedDataParamGroup.add_argument('--experiment_time2', default=None, type=float, help='Joint figure (--nxs2): the experiment time of the second sample (default: --experiment_time).')
@@ -108,6 +107,8 @@ def parse_args(parser):
         parser.error("--instrument_beam_declination_angle was renamed to --instrument_beam_angle, with the OPPOSITE sign "
                      f"(positive = beam rising towards the sample normal): use --instrument_beam_angle {-args.instrument_beam_declination_angle}")
 
+    if not args.qz_band[0] <= args.qz_band[1]:
+        parser.error(f"--qz_band {args.qz_band[0]:g} {args.qz_band[1]:g}: expected QZ_MIN <= QZ_MAX [1/nm].")
     if args.info and not args.filename:
         parser.error('--info prints the metadata of simulation files: give them with --filename.')
     if args.compare_fits:

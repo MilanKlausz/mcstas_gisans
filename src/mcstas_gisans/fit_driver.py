@@ -14,7 +14,7 @@ from .fit_cli import parse_fit_arguments, parse_scan_arguments
 from .fit_continue import known_population_objective, load_de_continuation
 from .fit_data import _set_simulated_angle_range, load_and_precondition_particles, prepare_experimental_data
 from .fit_eval import run_simulation_evaluation, simulate_points
-from .fit_loss import background_entries, band_description, loss_keys, objective_loss_key
+from .fit_loss import background_entries, band_description, loss_keys, objective_loss_key, qz_band
 from .fit_plots import create_fit_evolution_gif, save_joint_comparison_plot
 from .fit_summary import format_fit_value, format_time, save_and_print_summary, save_summary_csv
 from .parameters import set_outgoing_directions_from_sampling
@@ -382,7 +382,7 @@ def run_automated_fit(
                     sim_data1['hist_sim_masked'], sim_data1['hist_sim_error_masked'], sim_data1['edges'][1], sim_data1['edges'][2],
                     hist_nxs2, hist_nxs_error2, y_edges_nxs2, z_edges_nxs2,
                     sim_data2['hist_sim_masked'], sim_data2['hist_sim_error_masked'], sim_data2['edges'][1], sim_data2['edges'][2],
-                    args.q_min, args.q_max, y_plot_range, z_plot_range,
+                    *qz_band(args), y_plot_range, z_plot_range,
                     plot_path, split_view=getattr(args, 'split_view', False)
                 )
 

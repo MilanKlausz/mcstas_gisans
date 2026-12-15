@@ -120,7 +120,7 @@ For example, run 60998 (100 nm silica on silicon, 0.328°) in the slice
      --model silica_100nm_air --sample_arguments "latticeParameter=114;interferenceRange=5;positionVariance=20;defectAbundance=0.0" \
      --sample_size_x 0.08 --sample_size_y 0.06 --allow_sample_miss --specular specular_simulation \
      --mask_qy_min_cut -0.2 --mask_qy_max_cut 0.2 --mask_qz_min_cut 0.0937 --mask_qz_max_cut 0.1119 \
-     --mask_exclude_q_box -0.025 0.025 0.0937 0.1119 --q_min 0.0937 --q_max 0.1119 \
+     --mask_exclude_q_box -0.025 0.025 0.0937 0.1119 --qz_band 0.0937 0.1119 \
      --simulate_mask_angle_range --scan radius 51
 
 ``mg_plot`` reads the same raw file as event data (the detection events, each with

@@ -7,7 +7,7 @@ import numpy as np
 import os
 from typing import Any, Dict, List, Optional, Tuple
 from .experiment_time import upscale_simple
-from .fit_loss import (_warn_if_mc_uncertainty_large, background_entries, calculate_fitness, combine_slice_metrics, fit_flat_background, has_qz_band, loss_keys, qz_band_profile)
+from .fit_loss import (_warn_if_mc_uncertainty_large, background_entries, calculate_fitness, combine_slice_metrics, fit_flat_background, has_qz_band, loss_keys, qz_band, qz_band_profile)
 from .fit_plots import format_parameter_label, profile_plot_data, save_comparison_plot
 from .fit_summary import convert_val
 from .hardware import default_process_count
@@ -154,7 +154,7 @@ def run_simulation_evaluation(
         hist_sim, hist_sim_error, args.experiment_time, background, poisson_sampling=False
     )
     def band_profile(sim):  # the Qy profile of the Qz band, from the same pixels (1D losses)
-        return qz_band_profile(hist_nxs, sim, hist_sim_mc_error, z_edges_nxs, args.q_min, args.q_max,
+        return qz_band_profile(hist_nxs, sim, hist_sim_mc_error, z_edges_nxs, *qz_band(args),
                                band=getattr(args, 'band_pixels', None))
 
     if fit_background:
@@ -202,7 +202,7 @@ def run_simulation_evaluation(
         save_comparison_plot(
             hist_nxs, hist_nxs_error, y_edges_nxs, z_edges_nxs,
             hist_sim_masked, hist_sim_error_masked, edges[1], edges[2],
-            args.q_min, args.q_max, y_plot_range, z_plot_range,
+            *qz_band(args), y_plot_range, z_plot_range,
             plot_path, f"Simulation: {format_parameter_label(grid_point)}", intensity_min,
             split_view=getattr(args, 'split_view', False), profile=profile
         )
@@ -283,7 +283,7 @@ def evaluate_wavelength_slices(
             """(counts, expected incl. the background, mc_error, n) per Qy bin; of values instead of the signal if given."""
             values = profile_signal + background * profile_unit if values is None else values
             return qz_band_profile(profile_nxs, values, profile_mc_error if mc_error is None else mc_error, z_edges,
-                                   args.q_min, args.q_max, band=whole)
+                                   *qz_band(args), band=whole)
 
         background = fixed_background
         if fit_background:
@@ -336,7 +336,7 @@ def evaluate_wavelength_slices(
             save_comparison_plot(
                 hist_nxs, wavelength_slice.hist_nxs_error, wavelength_slice.y_edges, z_edges,
                 hist_sim_masked, hist_sim_error_masked, wavelength_slice.y_edges, z_edges,
-                args.q_min, args.q_max, y_plot_range, z_plot_range,
+                *qz_band(args), y_plot_range, z_plot_range,
                 plot_path, f"Sim ({param_str}), {wavelength_slice.label}", intensity_min,
                 split_view=getattr(args, 'split_view', False), label_nxs=f"Measurement, {wavelength_slice.label}",
                 profile=profile

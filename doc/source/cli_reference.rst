@@ -36,7 +36,7 @@ mg_plot
 .. code-block:: bash
 
    mg_plot --filename paper_sim.h5 --nxs data/paper/d22_measurement/073174.nxs \
-     --experiment_time 10800 --background 1.6 --overlay --q_min 0.072 --q_max 0.102
+     --experiment_time 10800 --background 1.6 --overlay --qz_band 0.072 0.102
 
 mg_fit
 ------

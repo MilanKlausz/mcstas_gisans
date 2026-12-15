@@ -518,7 +518,7 @@ def _plot_joint(args: Any) -> None:
         intensity_min = 1 if has_exposure(args) else 1e-9
     y_plot_range, z_plot_range, _, _ = get_plot_ranges(
         [s[k] + ('',) for s in samples for k in ('measured', 'simulated')], args.y_plot_range, args.z_plot_range)
-    joint_comparison_figure(samples, args.q_min, args.q_max, y_plot_range, z_plot_range,
+    joint_comparison_figure(samples, *args.qz_band, y_plot_range, z_plot_range,
                             split_view=args.split_view, intensity_min=intensity_min)
     plot_output = '.pdf' if args.pdf else '.png' if args.png else 'show'
     show_or_save(plot_output, args.savename)
@@ -630,7 +630,7 @@ def _plot_split_view(args: Any, datasets: List[Any], intensity_min: float, plot_
     """
     One 2D map of the first two datasets: the first for Qy < 0, the second for Qy > 0
     (with --nxs: the measurement left, the simulation right), on a common colour scale.
-    With --overlay, the 1D Qy slices of both datasets (--q_min..--q_max) below, as wide as the map.
+    With --overlay, the 1D Qy slices of both datasets (--qz_band) below, as wide as the map.
     """
     if len(datasets) != 2:
         sys.exit(f"--split_view needs exactly two datasets, got {len(datasets)}.")
@@ -647,8 +647,8 @@ def _plot_split_view(args: Any, datasets: List[Any], intensity_min: float, plot_
                   y_range=y_plot_range, z_range=z_plot_range, match_horizontal_axes=args.overlay)
     if args.overlay:
         for line_color, (hist, hist_error, y_edges, z_edges, label) in zip(['blue', 'green'], datasets):
-            qz_min_index = np.digitize(args.q_min, z_edges) - 1
-            qz_max_index = np.digitize(args.q_max, z_edges) - 1
+            qz_min_index = np.digitize(args.qz_band[0], z_edges) - 1
+            qz_max_index = np.digitize(args.qz_band[1], z_edges) - 1
             values, errors, y_bins, z_limits = extract_range_to_1d(hist, hist_error, y_edges, z_edges, [qz_min_index, qz_max_index])
             title_text = f" Qz=[{z_limits[0]:.4f} 1/nm, {z_limits[1]:.4f} 1/nm]"
             plot_q_1d(values, errors, y_bins, 'Qy [1/nm]', color=line_color, title_text=title_text, label=label, ax=ax_slice, limits=y_plot_range, savename=args.savename, output='none')
@@ -768,8 +768,8 @@ def main() -> None:
 
     if getattr(args, 'compare_fits', None):
         from .fit_compare import compare_fits_figure
-        explicit_band = any(option in sys.argv for option in ('-q', '--q_min', '--q_max'))
-        compare_fits_figure(args.compare_fits, q_band=(args.q_min, args.q_max) if explicit_band else None,
+        explicit_band = '--qz_band' in sys.argv
+        compare_fits_figure(args.compare_fits, q_band=tuple(args.qz_band) if explicit_band else None,
                             y_plot_range=args.y_plot_range, z_plot_range=args.z_plot_range,
                             intensity_min=float(args.intensity_min) if args.intensity_min is not None else 1.0)
         show_or_save('.pdf' if args.pdf else '.png' if args.png else 'show', args.savename)
@@ -808,8 +808,8 @@ def main() -> None:
                 # its width, so that its Qy axis lines up with the 1D slice below
                 log_plot_2d(hist, y_edges, z_edges, label, ax=plot_2d_axes, intensity_min=intensity_min, intensity_max=common_maximum, y_range=y_plot_range, z_range=z_plot_range, savename=args.savename, match_horizontal_axes=len(axes_top) == 1, output='none')
 
-            qz_min_index = np.digitize(args.q_min, z_edges) - 1
-            qz_max_index = np.digitize(args.q_max, z_edges) - 1
+            qz_min_index = np.digitize(args.qz_band[0], z_edges) - 1
+            qz_max_index = np.digitize(args.qz_band[1], z_edges) - 1
             values, errors, y_bins, z_limits = extract_range_to_1d(hist, hist_error, y_edges, z_edges, [qz_min_index, qz_max_index])
             all_1d_values.append(values)
             all_1d_errors.append(errors)
@@ -852,8 +852,8 @@ def main() -> None:
                 z_plot_range = args.z_plot_range if args.z_plot_range else [z_edges[0], z_edges[-1]]
                 log_plot_2d(hist, y_edges, z_edges, '', ax=ax1, intensity_min=intensity_min, y_range=y_plot_range, z_range=z_plot_range, savename=savename, match_horizontal_axes=match_horizontal_axes, output=plot_output)
 
-                qz_min_index_exp = np.digitize(args.q_min, z_edges) - 1
-                qz_max_index_exp = np.digitize(args.q_max, z_edges) - 1
+                qz_min_index_exp = np.digitize(args.qz_band[0], z_edges) - 1
+                qz_max_index_exp = np.digitize(args.qz_band[1], z_edges) - 1
                 values, errors, y_bins, z_limits = extract_range_to_1d(hist, hist_error, y_edges, z_edges, [qz_min_index_exp, qz_max_index_exp])
                 title_text = f" Qz=[{z_limits[0]:.4f}1/nm, {z_limits[1]:.4f}1/nm]"
                 horizontal_axis_label = 'Qy [1/nm]'

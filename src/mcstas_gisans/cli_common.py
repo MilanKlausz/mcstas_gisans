@@ -1,7 +1,7 @@
 """
 Command-line options defined in the same way for several tools (mg_fit, mg_plot), so that their meaning and help text
-cannot drift apart. Options that share a name but differ in meaning between the tools (e.g. --q_min/--q_max,
---experiment_time, --nxs) are defined by each tool.
+cannot drift apart. Options that share a name but differ in meaning or default between the tools (e.g. --qz_band: a default band in
+mg_plot, none in mg_fit; --experiment_time, --nxs) are defined by each tool.
 """
 
 

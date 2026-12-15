@@ -217,13 +217,13 @@ Qy profile of a Qz band (``--fit_objective``)
 ---------------------------------------------
 
 Below the 2D maps, the comparison plots (``--png``) show the Qy profile of the
-:math:`Q_z` band given by ``--q_min`` and ``--q_max``: for every Qy bin (detector
+:math:`Q_z` band ``--qz_band QZ_MIN QZ_MAX``: for every Qy bin (detector
 column), the counts of the unmasked pixels within the band are summed. The band
-consists of whole :math:`Q_z` bins, from the one containing ``--q_min`` to the
-one containing ``--q_max``; its exact limits are in the title of the 1D panel,
+consists of whole :math:`Q_z` bins, from the one containing QZ_MIN to the
+one containing QZ_MAX; its exact limits are in the title of the 1D panel,
 and ``mg_fit`` prints them with the number of unmasked pixels in the band.
 
-If the band is given (``--q_min`` < ``--q_max``), the profiles of the
+If the band is given (``--qz_band``), the profiles of the
 measurement and the simulation are compared as well, from the same unmasked
 pixels as the 2D loss. For Qy bin :math:`j` with :math:`n_j` unmasked pixels
 :math:`i` in the band,
@@ -246,7 +246,7 @@ minimised and sorts the summaries:
 
 - ``2d`` (default): the unmasked detector pixels. The 1D losses are only
   reported.
-- ``1d``: the Qy profile of the band (requires ``--q_min`` < ``--q_max`` or
+- ``1d``: the Qy profile of the band (requires ``--qz_band`` or
   ``--band_exit_angle``, and unmasked pixels in the band). ``--fit_background`` then fits :math:`b` to the
   profile.
 

@@ -105,7 +105,7 @@ The direct beam can also be simulated with `mg_run`, using the
 conda environment activated), and compared with the measurement:
 ```bash
   mg_run "data/paper/mcstas_output/d22_1e9/test_events.mcpl.gz" --instrument d22 --wavelength_selected 6.0 --sample_size_y 0.0 --allow_sample_miss --sample_orientation 2 --instrument_detector_centre_offset 0.290838 -0.016061 --savename "examples/paper/output/direct_beam_d22_1e9"
-  mg_plot --filename "examples/paper/output/direct_beam_d22_1e9.h5" --label "D22 simulation" --nxs "data/paper/d22_measurement/073162.nxs" --intensity_min 1 --overlay --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --q_min -0.01 --q_max 0.01 --verbose
+  mg_plot --filename "examples/paper/output/direct_beam_d22_1e9.h5" --label "D22 simulation" --nxs "data/paper/d22_measurement/073162.nxs" --intensity_min 1 --overlay --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --qz_band -0.01 0.01 --verbose
 ```
 The *--verbose* option prints the summed intensities. `mg_plot` takes the
 instrument configuration (offset, orientation, wavelength) from the simulation
@@ -119,7 +119,7 @@ the *--intensity_factor* option (the simulated intensity is still normalised
 to 1 s), and upscale it to the 60 s measurement time with *--experiment_time*:
 ```bash
    mg_run "data/paper/mcstas_output/d22_1e9/test_events.mcpl.gz" --instrument d22 --wavelength_selected 6.0 --sample_size_y 0.0 --allow_sample_miss --sample_orientation 2 --instrument_detector_centre_offset 0.290838 -0.016061 --intensity_factor 0.2107 --savename "examples/paper/output/direct_beam_d22_1e9"
-   mg_plot --filename "examples/paper/output/direct_beam_d22_1e9.h5" --label "D22 simulation" --nxs "data/paper/d22_measurement/073162.nxs" --intensity_min 1 --overlay --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --q_min -0.01 --q_max 0.01 --experiment_time 60
+   mg_plot --filename "examples/paper/output/direct_beam_d22_1e9.h5" --label "D22 simulation" --nxs "data/paper/d22_measurement/073162.nxs" --intensity_min 1 --overlay --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --qz_band -0.01 0.01 --experiment_time 60
 ```
 
 Note that running the BornAgain simulation script (`mg_run`) using the high statistics McStas simulation output (`data/paper/mcstas_output/d22_1e9`) in a matter of few seconds is only possible due to the

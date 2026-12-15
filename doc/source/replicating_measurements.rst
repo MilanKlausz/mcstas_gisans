@@ -257,7 +257,7 @@ simulation itself, adding the sample model, its size and its incident angle
      --sample_orientation 2 --specular specular_simulation --savename sample_sim
 
    mg_plot --filename sample_sim.h5 --nxs data/paper/d22_measurement/073174.nxs --overlay \
-     --experiment_time 10800 --background 1.6 --q_min 0.072 --q_max 0.102
+     --experiment_time 10800 --background 1.6 --qz_band 0.072 0.102
 
 This is the comparison of :doc:`quickstart` (step 5), which shows the resulting figure.
 
@@ -276,7 +276,7 @@ spanning the figure, the Qy profiles of the Qz band of all four datasets:
 
    mg_plot --nxs sample1.nxs --nxs2 sample2.nxs --filename sample1_sim.h5 sample2_sim.h5 \
      --sample_labels "high pressure" "low pressure" --experiment_time 3600 \
-     --background 1.7 --background2 1.3 --q_min 0.15 --q_max 0.17 --split_view --png
+     --background 1.7 --background2 1.3 --qz_band 0.15 0.17 --split_view --png
 
 ``--background2`` and ``--experiment_time2`` are those of the second sample (by
 default the values of the first); each measurement is interpreted with the

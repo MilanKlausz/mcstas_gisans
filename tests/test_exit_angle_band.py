@@ -262,7 +262,7 @@ def test_monochromatic_exit_angle_band(monkeypatch):
 @pytest.mark.parametrize("extra, message", [
     (["--band_exit_angle", "0.2", "0.1"], "expected LOW < HIGH"),
     (["--mask_exit_angle_band", "0.1", "0.1"], "expected LOW < HIGH"),
-    (["--band_exit_angle", "0.0", "0.1", "--q_min", "0.1", "--q_max", "0.2"], "give one of them"),
+    (["--band_exit_angle", "0.0", "0.1", "--qz_band", "0.1", "0.2"], "give one of them"),
     (["--band_exit_angle", "0.0", "0.1", "--fit_common", "radius", "50", "--nxs2", "x.nxs"], "not implemented for joint"),
     (["--intensity_factor_spectrum", "x.txt"], "requires a TOF instrument"),
 ])

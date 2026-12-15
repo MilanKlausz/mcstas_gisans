@@ -95,7 +95,7 @@ def _fit_row(tmp_path, nxs, extra):
         "--allow_sample_miss", "--outgoing_directions_horizontal", "12", "--outgoing_directions_vertical", "8",
         "--specular", "specular_simulation", "--nxs", nxs, "--experiment_time", "3600", "--fit_background",
         "--mask_qz_min_cut", "0.02", "--mask_qz_max_cut", "0.2",
-        "--q_min", "0.08", "--q_max", "0.1", "--fit", "radius", "51", "40", "60", "--max_evals", "1",
+        "--qz_band", "0.08", "0.1", "--fit", "radius", "51", "40", "60", "--max_evals", "1",
         "--parallel_processes", "2", "--bornagain_number_of_threads", "1",
         "--output_dir", str(tmp_path), "--seed", "7",
     ] + extra

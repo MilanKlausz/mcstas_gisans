@@ -10,7 +10,7 @@ exactly what was fitted. The loss of the best point is recomputed from these and
 
 The figure has one column per fit and, per sample, a row of split views of the full detector (measured for Qy < 0,
 simulated expected counts incl. the fitted background for Qy > 0, common colour scale) and a row with the Qy profile
-of the band (the fit's --q_min/--q_max or --band_exit_angle): the measured counts, one line of expected counts per fit,
+of the band (the fit's --qz_band or --band_exit_angle): the measured counts, one line of expected counts per fit,
 and the Qy bins that took part in the fit highlighted. Monochromatic fits only (TOF fits save best_fit*.npz, which
 mg_plot shows directly).
 """
@@ -65,7 +65,7 @@ def _fit_args(dg: Any) -> argparse.Namespace:
 def load_fit(directory: str, verbose: bool = False) -> Dict[str, Any]:
     """The best point of a fit and, per sample, the measured and the simulated data as the fit compared them."""
     from .fit_data import prepare_experimental_data
-    from .fit_loss import calculate_fitness, has_qz_band
+    from .fit_loss import calculate_fitness, has_qz_band, qz_band
     from .input_output import load_scipp_file
     from .parameters import build_instrument
 
@@ -108,7 +108,7 @@ def load_fit(directory: str, verbose: bool = False) -> Dict[str, Any]:
             logger.warning(f"WARNING: {directory}/{name}: {loss_key} {loss:.6g} from the saved simulation, but the fit recorded "
                            f"{recorded:.6g}")
         band = getattr(args, 'band_pixels', None)
-        q_band = (args.q_min, args.q_max) if has_qz_band(args) else None
+        q_band = qz_band(args) if has_qz_band(args) else None
         samples.append({'args': args, 'hist_raw': hist_raw, 'hist_nxs': hist_nxs, 'mask': mask, 'expected': expected,
                         'mc_error': mc_error, 'y_edges': y_edges, 'z_edges': z_edges, 'background': background,
                         'band': band, 'q_band': q_band, 'loss': loss, 'nxs': list(np.atleast_1d(args.nxs))})
@@ -169,7 +169,7 @@ def compare_fits_figure(directories: List[str], q_band=None, y_plot_range=None, 
         first = fits[0]['samples'][s]
         band = q_band if q_band is not None else first['q_band']
         if band is None and first['band'] is None:
-            ax.text(0.5, 0.5, 'no band of a 1D profile (give --q_min/--q_max)', ha='center', transform=ax.transAxes)
+            ax.text(0.5, 0.5, 'no band of a 1D profile (give --qz_band)', ha='center', transform=ax.transAxes)
             continue
         y_edges = first['y_edges']
         centres = 0.5 * (y_edges[1:] + y_edges[:-1])

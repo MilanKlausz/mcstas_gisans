@@ -16,7 +16,7 @@ from .exposure import check_exposure_options, has_exposure
 from .fit_cli import create_fit_parser
 from .fit_data import (_set_simulated_angle_range, load_and_precondition_particles, prepare_experimental_data, resolve_exposure)
 from .fit_driver import parse_joint_fit_arguments, run_automated_fit, run_parameter_scan
-from .fit_loss import band_description, has_qz_band, qz_band_profile
+from .fit_loss import band_description, has_qz_band, qz_band, qz_band_profile
 from .logs import setup_logging
 from .masking import save_view_masks_plot
 from .parameters import set_outgoing_directions_from_sampling
@@ -51,18 +51,19 @@ def validate_fit_args(args: Any, parser: argparse.ArgumentParser) -> None:
             parser.error("--experiment_time2 cannot be combined with --proton_charge (use --proton_charge nxs: each sample "
                          "takes the proton charge of its own files).")
         if getattr(args, 'fit_objective', '2d') == '1d' and not has_qz_band(args):
-            parser.error("--fit_objective 1d compares the Qy profiles of the Qz band [--q_min, --q_max]: "
-                         f"give the band with --q_min < --q_max [1/nm] (got --q_min {args.q_min}, --q_max {args.q_max}) "
-                         "or with --band_exit_angle.")
+            parser.error("--fit_objective 1d compares the Qy profiles of a band: give it with --qz_band QZ_MIN QZ_MAX "
+                         "[1/nm] or with --band_exit_angle.")
+    if getattr(args, 'qz_band', None) is not None and not args.qz_band[0] <= args.qz_band[1]:
+        parser.error(f"--qz_band {args.qz_band[0]:g} {args.qz_band[1]:g}: expected QZ_MIN <= QZ_MAX [1/nm].")
     for option in ('mask_exit_angle_band', 'band_exit_angle'):
         band = getattr(args, option, None)
         if band is not None and not band[0] < band[1]:
             parser.error(f"--{option} {band[0]:g} {band[1]:g}: expected LOW < HIGH [deg].")
     if getattr(args, 'band_exit_angle', None) is not None:
-        if args.q_max > args.q_min:
-            parser.error("--band_exit_angle defines the band of the 1D profile instead of --q_min/--q_max: give one of them.")
+        if args.qz_band is not None:
+            parser.error("--band_exit_angle defines the band of the 1D profile instead of --qz_band: give one of them.")
         if args.nxs2 or args.fit2 or args.fit_common or args.sample_arguments2:
-            parser.error("--band_exit_angle is not implemented for joint (two-sample) fits; use --q_min/--q_max.")
+            parser.error("--band_exit_angle is not implemented for joint (two-sample) fits; use --qz_band.")
     if not args.nxs:
         parser.error("the following arguments are required: --nxs")
     is_tof = getattr(args, 'instrument_params', {}).get('tof_instrument', False)
@@ -165,7 +166,7 @@ def main() -> None:
             z_plot_range = args.z_plot_range if args.z_plot_range else [z_edges[0], z_edges[-1]]
             save_view_masks_plot(
                 raw, raw_error, masked, masked_error, y_edges, z_edges,
-                args.q_min, args.q_max, y_plot_range, z_plot_range,
+                *qz_band(args), y_plot_range, z_plot_range,
                 plot_path, intensity_min, profile=profile,
                 masked_style=getattr(args, 'mask_view_style', 'grey')
             )

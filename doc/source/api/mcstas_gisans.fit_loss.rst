@@ -17,6 +17,7 @@
       loss_keys
       objective_loss_key
       poisson_deviance_with_mc
+      qz_band
       qz_band_indices
       qz_band_profile
    

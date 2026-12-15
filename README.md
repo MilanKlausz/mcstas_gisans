@@ -42,7 +42,7 @@ mg_run data/paper/mcstas_output/d22_1e9/test_events.mcpl.gz \
 mg_plot --filename paper_sim.h5 --label "D22 simulation" \
   --nxs data/paper/d22_measurement/073174.nxs --nxs_label "D22 measurement" \
   --experiment_time 10800 --background 1.6 --overlay --plot_differences 1 \
-  --intensity_min 1 --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --q_min 0.072 --q_max 0.102
+  --intensity_min 1 --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --qz_band 0.072 0.102
 ```
 
 ![Simulated and measured D22 GISANS patterns of the paper sample](doc/source/_static/images/quickstart_d22_paper_simulation_vs_measurement.png)

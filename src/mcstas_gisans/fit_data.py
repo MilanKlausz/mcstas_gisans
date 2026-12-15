@@ -6,7 +6,7 @@ import numpy as np
 from typing import Any, Optional, Sequence, Tuple
 from .coordinates import sample_normal_of
 from .exposure import equivalent_experiment_time
-from .fit_loss import band_description, has_qz_band, qz_band_indices
+from .fit_loss import band_description, has_qz_band, qz_band, qz_band_indices
 from .input_output import get_particles
 from .masking import apply_mask, exit_angle_band_pixels, get_mask
 from .nexus_reader import read_nexus_raw, warn_if_duration_mismatch
@@ -186,7 +186,7 @@ def _print_qz_band(args: Any, hist_nxs: np.ndarray, z_edges_nxs: np.ndarray, wha
     """Print the unmasked bins of the band of the 1D losses (qz_band_profile: the Qz band, or the pixels of band); stop
     if --fit_objective 1d has none."""
     if band is None:
-        i0, i1 = qz_band_indices(args.q_min, args.q_max, z_edges_nxs)
+        i0, i1 = qz_band_indices(*qz_band(args), z_edges_nxs)
         in_band = np.isfinite(hist_nxs[:, i0:i1 + 1])
         name = f"Qz band of the 1D losses: [{z_edges_nxs[i0]:.4f}, {z_edges_nxs[i1 + 1]:.4f}] 1/nm"
         counts = np.nansum(hist_nxs[:, i0:i1 + 1])

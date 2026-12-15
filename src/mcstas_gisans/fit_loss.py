@@ -203,10 +203,16 @@ def fit_flat_background(
 
 
 
+def qz_band(args: Any) -> Tuple[float, float]:
+    """The Qz band (--qz_band) [1/nm] as (low, high); (0, 0) without one (no 1D profile in Qz)."""
+    band = getattr(args, 'qz_band', None)
+    return (0.0, 0.0) if band is None else (float(band[0]), float(band[1]))
+
+
 def has_qz_band(args: Any) -> bool:
-    """Whether the band of the 1D Qy profile is given (a Qz band --q_min < --q_max, or --band_exit_angle), i.e. whether
-    the 1D losses are defined."""
-    return args.q_max > args.q_min or getattr(args, 'band_exit_angle', None) is not None
+    """Whether the band of the 1D Qy profile is given (--qz_band or --band_exit_angle), i.e. whether the 1D losses are
+    defined."""
+    return getattr(args, 'qz_band', None) is not None or getattr(args, 'band_exit_angle', None) is not None
 
 
 
@@ -215,7 +221,8 @@ def band_description(args: Any) -> str:
     if getattr(args, 'band_exit_angle', None) is not None:
         low, high = args.band_exit_angle
         return f"the exit-angle band [{low:g}, {high:g}] deg around the specular (--band_exit_angle)"
-    return f"the Qz band [{args.q_min}, {args.q_max}] 1/nm"
+    low, high = qz_band(args)
+    return f"the Qz band [{low}, {high}] 1/nm (--qz_band)"
 
 
 

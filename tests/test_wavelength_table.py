@@ -136,7 +136,7 @@ def test_mg_fit_with_a_wavelength_table(tmp_path):
                "--sample_arguments", "radius=51;interferenceRange=5;latticeParameter=114", "--alpha", "0.24",
                "--allow_sample_miss", "--outgoing_directions", "6", "--specular", "specular_simulation", "--nxs", nxs,
                "--experiment_time", "3600", "--fit_background", "--mask_qz_min_cut", "0.02", "--mask_qz_max_cut", "0.2",
-               "--q_min", "0.08", "--q_max", "0.1", "--scan", "radius", "51", "--parallel_processes", "2",
+               "--qz_band", "0.08", "0.1", "--scan", "radius", "51", "--parallel_processes", "2",
                "--bornagain_number_of_threads", "1", "--output_dir", str(out), "--seed", "7"] + extra
         res = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, MPLBACKEND="Agg"))
         assert res.returncode == 0, res.stderr[-3000:] + res.stdout[-3000:]

@@ -1,5 +1,5 @@
 """
-Tests for the 1D losses of mg_fit: the Qy profile of the Qz band [--q_min, --q_max]
+Tests for the 1D losses of mg_fit: the Qy profile of the Qz band (--qz_band)
 (fit_loss.qz_band_profile), its losses (*_1d) and --fit_objective.
 
 The expected values come from the construction of the data: hand-summed small arrays, Poisson
@@ -161,7 +161,7 @@ def _simulated_profile(monkeypatch, counts, z_edges):
 
 def _args(tmp_path, **kw):
     args = dict(sample_arguments='', no_parallel=True, background=None, fit_background=False, experiment_time=1000.0,
-                loss_function='poisson_deviance', q_min=0.0, q_max=0.0, fit_objective='2d', png=False,
+                loss_function='poisson_deviance', qz_band=None, fit_objective='2d', png=False,
                 output_dir=str(tmp_path))
     args.update(kw)
     return argparse.Namespace(**args)
@@ -177,7 +177,7 @@ def _evaluate(tmp_path, counts, y_edges, z_edges, **kw):
 def test_2d_results_do_not_depend_on_the_band_with_the_2d_objective(tmp_path, monkeypatch, background_option):
     counts, y_edges, z_edges = _evaluation_case(monkeypatch)
     metrics0, record0, _ = _evaluate(tmp_path, counts, y_edges, z_edges, **background_option)
-    metrics, record, _ = _evaluate(tmp_path, counts, y_edges, z_edges, q_min=0.15, q_max=0.17, **background_option)
+    metrics, record, _ = _evaluate(tmp_path, counts, y_edges, z_edges, qz_band=(0.15, 0.17), **background_option)
     assert not any(key in metrics0 for key in LOSS_KEYS_1D)
     for key in list(LOSS_FUNCTIONS) + ['background']:
         assert metrics[key] == metrics0[key]
@@ -189,7 +189,7 @@ def test_2d_results_do_not_depend_on_the_band_with_the_2d_objective(tmp_path, mo
 def test_1d_losses_with_a_fixed_background(tmp_path, monkeypatch):
     """--background b: each profile bin includes (number of summed pixels) * b."""
     counts, y_edges, z_edges = _evaluation_case(monkeypatch)
-    metrics, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, background=4.0, q_min=0.15, q_max=0.17)
+    metrics, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, background=4.0, qz_band=(0.15, 0.17))
     counts_1d, signal_1d, error_1d, n_pixels = _simulated_profile(monkeypatch, counts, z_edges)
     reference = calculate_fitness(counts_1d, signal_1d + 4.0 * n_pixels, error_1d)
     for key in LOSS_FUNCTIONS:
@@ -198,8 +198,8 @@ def test_1d_losses_with_a_fixed_background(tmp_path, monkeypatch):
 
 def test_1d_objective_fits_the_background_on_the_profile(tmp_path, monkeypatch):
     counts, y_edges, z_edges = _evaluation_case(monkeypatch)
-    metrics_2d, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, fit_background=True, q_min=0.15, q_max=0.17)
-    metrics_1d, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, fit_background=True, q_min=0.15, q_max=0.17,
+    metrics_2d, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, fit_background=True, qz_band=(0.15, 0.17))
+    metrics_1d, _, _ = _evaluate(tmp_path, counts, y_edges, z_edges, fit_background=True, qz_band=(0.15, 0.17),
                                  fit_objective='1d')
     counts_1d, signal_1d, error_1d, n_pixels = _simulated_profile(monkeypatch, counts, z_edges)
     background_1d, loss_1d = fit_loss.fit_flat_background(counts_1d, signal_1d, error_1d, 'poisson_deviance', pixels_per_bin=n_pixels)
@@ -241,7 +241,7 @@ def _fake_evaluation(grid_point, args, *a, **kw):
     """2D losses with their minimum at radius 45, 1D losses at 55."""
     r = grid_point['radius']
     metrics = {key: 1.0 + (r - 45.0) ** 2 / 10 for key in LOSS_FUNCTIONS}
-    if args.q_max > args.q_min:
+    if args.qz_band is not None:
         metrics.update({f"{key}_1d": 2.0 + (r - 55.0) ** 2 / 10 for key in LOSS_FUNCTIONS})
     metrics['background'] = 0.0
     record = dict(grid_point)
@@ -258,7 +258,7 @@ def _read_csv(path):
 @pytest.mark.parametrize("objective, best", [('2d', 45.0), ('1d', 55.0)])
 def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, best):
     monkeypatch.setattr(fit_driver, "run_simulation_evaluation", _fake_evaluation)
-    args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, gif=False, nxs2=None, fit2=None,
+    args = _args(tmp_path, qz_band=(0.15, 0.17), fit_objective=objective, gif=False, nxs2=None, fit2=None,
                  fit_common=None, fit=[['radius', '50', '40', '60']], fit_integer=None, optimizer='nelder-mead',
                  max_evals=60, xatol=1e-4, fatol=1e-6)
     fit_driver.run_automated_fit(args, None, 'neutron', None, None, None, None, None)
@@ -272,7 +272,7 @@ def test_fit_minimises_the_selected_objective(tmp_path, monkeypatch, objective, 
 @pytest.mark.parametrize("objective, best", [('2d', '45.0'), ('1d', '55.0')])
 def test_scan_is_sorted_by_the_selected_objective(tmp_path, monkeypatch, capsys, objective, best):
     monkeypatch.setattr(fit_driver, "run_simulation_evaluation", _fake_evaluation)
-    args = _args(tmp_path, q_min=0.15, q_max=0.17, fit_objective=objective, scan=[['radius', '45.0', '50.0', '55.0']])
+    args = _args(tmp_path, qz_band=(0.15, 0.17), fit_objective=objective, scan=[['radius', '45.0', '50.0', '55.0']])
     fit_driver.run_parameter_scan(args, None, 'neutron', None, None, None, None, None)
     rows = _read_csv(os.path.join(str(tmp_path), "scan_summary.csv"))
     assert rows[0]['radius'] == best
@@ -296,16 +296,33 @@ def _validated(extra, monkeypatch):
     return args
 
 
-@pytest.mark.parametrize("band", [[], ['--q_min', '0.17', '--q_max', '0.15'], ['--q_min', '0.15', '--q_max', '0.15']])
-def test_1d_objective_needs_a_qz_band(band, monkeypatch, capsys):
+def test_1d_objective_needs_a_qz_band(monkeypatch, capsys):
     with pytest.raises(SystemExit):
-        _validated(['--fit_objective', '1d'] + band, monkeypatch)
-    assert '--fit_objective 1d compares the Qy profiles of the Qz band' in capsys.readouterr().err
+        _validated(['--fit_objective', '1d'], monkeypatch)
+    assert '--fit_objective 1d compares the Qy profiles of a band: give it with --qz_band' in capsys.readouterr().err
+
+
+def test_a_reversed_qz_band_is_an_error_and_equal_values_give_one_bin(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        _validated(['--qz_band', '0.17', '0.15'], monkeypatch)
+    assert 'expected QZ_MIN <= QZ_MAX' in capsys.readouterr().err
+    assert _validated(['--qz_band', '0.15', '0.15'], monkeypatch).qz_band == [0.15, 0.15]
+    assert fit_loss.qz_band_indices(0.155, 0.155, np.linspace(0.0, 0.3, 31)) == (15, 15)
+
+
+def test_plot_qz_band_default_and_errors(monkeypatch, capsys):
+    from mcstas_gisans import plot_cli
+    monkeypatch.setattr(sys, "argv", ["mg_plot", "-f", "x.h5"])
+    assert plot_cli.parse_args(plot_cli.create_argparser()).qz_band == [0.09, 0.10]
+    for argv in (["--qz_band", "0.1", "0.09"], ["--q_min", "0.09"]):
+        monkeypatch.setattr(sys, "argv", ["mg_plot", "-f", "x.h5"] + argv)
+        with pytest.raises(SystemExit):
+            plot_cli.parse_args(plot_cli.create_argparser())
 
 
 def test_objective_options_are_accepted(monkeypatch):
     assert _validated([], monkeypatch).fit_objective == '2d'
-    args = _validated(['--fit_objective', '1d', '--q_min', '0.15', '--q_max', '0.17'], monkeypatch)
+    args = _validated(['--fit_objective', '1d', '--qz_band', '0.15', '0.17'], monkeypatch)
     assert fit_loss.objective_loss_key(args) == 'poisson_deviance_1d'
 
 
@@ -313,7 +330,7 @@ def test_1d_objective_needs_unmasked_pixels_in_the_band(monkeypatch):
     from mcstas_gisans.run_cli import parse_args
     argv = ["mg_fit", "--nxs", "data/paper/d22_measurement/073174.nxs", "-i", "d22", "--wavelength_selected", "6.0",
             "--alpha", "0.24", "--sample_orientation", "2", "--instrument_detector_centre_offset", "0.290838", "-0.016061",
-            "--mask_qz_min_cut", "0.2", "--q_min", "0.15", "--q_max", "0.17", "--fit_objective", "1d"]
+            "--mask_qz_min_cut", "0.2", "--qz_band", "0.15", "0.17", "--fit_objective", "1d"]
     monkeypatch.setattr(sys, "argv", argv)
     args = parse_args(fit_cli.create_fit_parser())
     with pytest.raises(ValueError, match="no unmasked pixel"):

@@ -114,7 +114,7 @@ applies Poisson noise for a realistic picture:
 
 This command opens a matplotlib window with the simulated GISANS pattern as a function of :math:`(Q_y, Q_z)` (top),
 and the :math:`Q_y` profile of the intensity summed over the :math:`Q_z` band marked by the dashed lines (bottom; set
-the band with ``--q_min`` and ``--q_max``). With ``--png`` (or ``--pdf``) the figure is saved instead (named with
+the band with ``--qz_band``). With ``--png`` (or ``--pdf``) the figure is saved instead (named with
 ``--savename``). Without ``--dual_plot``, the two plots are shown one after the other in separate windows.
 
 .. figure:: _static/images/quickstart_d22_paper_simulation_q_map_qy_profile.png
@@ -136,7 +136,7 @@ simulation file (orientation, incident angle, detector offset):
    mg_plot --filename paper_sim.h5 --label "D22 simulation" \
      --nxs $MG_REPO/data/paper/d22_measurement/073174.nxs --nxs_label "D22 measurement" \
      --experiment_time 10800 --background 1.6 --overlay --plot_differences 1 \
-     --intensity_min 1 --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --q_min 0.072 --q_max 0.102
+     --intensity_min 1 --z_plot_range -0.1 0.3 --y_plot_range -0.3 0.3 --qz_band 0.072 0.102
 
 ``--background 1.6`` adds a flat background of 1.6 counts per pixel to the simulation, ``--overlay`` shows the
 datasets side by side and their :math:`Q_y` profiles in one plot, and ``--plot_differences 1`` adds the relative

@@ -180,7 +180,7 @@ Outputs
 In ``--output_dir`` (default ``scan_results``):
 
 - ``fit_summary.csv`` / ``scan_summary.csv``: every evaluation with its
-  parameters, all loss values (with ``--q_min`` < ``--q_max`` also those of the
+  parameters, all loss values (with ``--qz_band`` also those of the
   Qy profile, ``..._1d``, :ref:`fit-1d-profile`) and, with ``--fit_background``, the
   fitted background, sorted by the selected loss. In fits it is written after
   every evaluation (in the order made; sorted at the end) and has a ``phase``
