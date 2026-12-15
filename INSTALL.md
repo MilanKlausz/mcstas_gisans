@@ -51,7 +51,39 @@ pip install -e .
 
 # Installing BornAgain on macOS (Build Guide)
 
-PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default BornAgain 23.0 has to be built from source. The official BornAgain instructions for building from source on Unix systems (https://bornagainproject.org, "Build and install") describe the dependencies; in short:
+PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default BornAgain 23.0 has to be built from source. The official BornAgain instructions for building from source on Unix systems (https://bornagainproject.org, "Build and install") describe the dependencies. The steps are below; on Apple silicon they are scripted.
+
+## Apple silicon: the scripted build (`tools/bornagain_macos`)
+
+The scripts in `tools/bornagain_macos` do steps 1-3 below on Apple silicon (arm64) Macs. They were used for the wheels of
+BornAgain 23.0, 24.1 and 25.0.0 for Python 3.11 and 3.12 (an M4 Pro Mac, November-December 2026; the wheels need macOS 14 or newer).
+
+1. Create the build environment (conda-forge compilers, CMake, Ninja, GSL, FFTW, Boost, libtiff, delocate). Its
+   Python is the Python of the wheel; for Python 3.12 change `python=3.11` and the name (e.g. `ba_builder_py312`):
+   ```bash
+   conda env create -f tools/bornagain_macos/builder_env.yml          # environment ba_builder
+   ```
+2. Build libcerf, libheinz, libformfactor and BornAgain in a folder outside the repository (the sources are cloned
+   into `repositories/` there; a few minutes on an M4 Pro):
+   ```bash
+   mkdir -p ~/bornagain_build
+   BA_BUILD_DIR=~/bornagain_build bash tools/bornagain_macos/build_arm64.sh ba23      # or ba24, ba25
+   # Python 3.12: BUILD_ENV_NAME=ba_builder_py312 BA_BUILD_DIR=~/bornagain_build bash tools/bornagain_macos/build_arm64.sh ba23
+   ```
+   The wheel is written to `~/bornagain_build/wheels/plain/`; it still loads its libraries from the build folders.
+3. Make it self-contained, with the Python of the same build environment:
+   ```bash
+   $(conda info --base)/envs/ba_builder/bin/python tools/bornagain_macos/fix_wheel_arm64.py \
+       ~/bornagain_build/wheels/plain/bornagain-23.0-cp311-cp311-macosx_14_0_arm64.whl ~/bornagain_build/wheels/
+   ```
+   It redirects the references between BornAgain's own modules, bundles the external libraries with delocate (not
+   libpython, libomp and libc++, which come from the environment the wheel is installed into), removes the absolute
+   library search paths and re-signs the changed libraries (the details are in step 3 below). It stops without
+   writing a wheel if absolute references remain.
+4. Use the wheel in `conda.yml` (step 4 below) and check it: `python -c "import bornagain"`, and the tests of
+   mcstas_gisans.
+
+## The steps
 
 1. **Build and install the two BornAgain libraries, then BornAgain** (each with CMake and Ninja, installing into one prefix directory and passing it to the next build with `-DCMAKE_PREFIX_PATH=<prefix>`). The library versions must match the BornAgain version:
 
@@ -59,6 +91,7 @@ PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default Bor
    |---|---|---|
    | 23.0 | v2.0.1 | v0.3.2 |
    | 24.1 | v4.1.0 | v0.4.0 |
+   | 25.0.0 | v4.1.0 | v0.5.1 |
 
    Configure BornAgain with the Python interpreter of the target environment (`-DPython3_EXECUTABLE=<python 3.11>`), then build the wheel with `ninja ba_wheel`.
 

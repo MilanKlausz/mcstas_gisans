@@ -1,0 +1,27 @@
+# Build environment for build_arm64.sh (conda-forge, osx-arm64): conda env create -f builder_env.yml
+# The Python version of this environment is the Python of the wheel. For a Python 3.12 wheel, create a second
+# environment with python=3.12 and another name (e.g. ba_builder_py312) and pass BUILD_ENV_NAME=ba_builder_py312.
+# The packages are those of the environments used for the tested builds (2026-11/12).
+name: ba_builder
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - cxx-compiler
+  - cmake
+  - ninja
+  - gsl
+  - fftw
+  - boost-cpp
+  - libtiff
+  - numpy
+  - scipy
+  - matplotlib
+  - fabio
+  - lmfit
+  - emcee
+  - corner
+  - setuptools
+  - wheel
+  - packaging
+  - delocate

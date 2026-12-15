@@ -13,6 +13,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `tools/bornagain_macos`: the scripts that build self-contained BornAgain wheels (23.0, 24.1, 25.0.0; Python 3.11
+  and 3.12) on Apple silicon (`build_arm64.sh`, `fix_wheel_arm64.py`, `builder_env.yml`), with a walkthrough in
+  INSTALL.md (review G-02b).
 - Wavelength lookup tables (review A-01, `wavelength_table.py`): `--instrument_wavelength_table FILE` (`mg_run`,
   `mg_fit`, `mg_plot`; or `"wavelength_table"` in an instrument definition file) converts the time of flight of every
   TOF bin and event with an essreduce LookupTable (the emission time of the source, and the choppers of ESS
