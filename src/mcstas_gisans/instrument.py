@@ -82,6 +82,8 @@ class Instrument:
         
         self.detector = Detector(instr_params['detector'], sample_inclination, sample_orientation, no_gravity,
                                  float(instr_params['sample_detector_distance']))
+        if instr_params.get('detector_efficiency'):
+            self.detector.enable_efficiency(instr_params['detector'].get('he3_efficiency'))
 
         self.nominal_source_sample_distance = float(instr_params['nominal_source_sample_distance']) - (0.0 if not wfm else float(instr_params['wfm_virtual_source_distance']))
         self.sample_detector_distance = float(instr_params['sample_detector_distance'])

@@ -501,6 +501,7 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
         # particle counter only in a single-process run (--no_parallel, one process); with several processes the parent
         # reports the progress of the chunks (cluster.ChunkProgress)
         show_progress = multiprocessing.parent_process() is None
+        efficiency = instrument.detector.efficiency
         for id, particle in enumerate(particles):
             if show_progress and id % 200 == 0:
                 logger.info(f'{id:10}/{len(particles)}')
@@ -571,6 +572,8 @@ def process_particles(particles: Any, params: Dict[str, Any], start_index: int =
             if np.any(valid_mask):
                 valid_weights = weights_pixel_combined[valid_mask]
                 detector_id = pixel_index[valid_mask]
+                if efficiency is not None:   # elastic scattering: the incident wavelength
+                    valid_weights = valid_weights * efficiency(detector_id, wavelength)
 
                 if not is_tof:
                     _update_non_tof_buffer(detector_id, valid_weights, pixel_hist, pixel_hist_weights_squared)

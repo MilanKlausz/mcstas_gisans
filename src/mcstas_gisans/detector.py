@@ -133,6 +133,30 @@ class Detector:
             self.gravity_acceleration_vector = self.calculate_gravity_vector()
         else:
             self.gravity_acceleration_vector = np.zeros(3)
+        # He-3 tube efficiency (detector_efficiency.py): the settings when enabled, the table made on first use
+        self.efficiency_settings: Optional[Dict[str, Any]] = None
+        self._efficiency = None
+
+    def enable_efficiency(self, settings: Dict[str, Any]) -> None:
+        """Weight the hits with the He-3 tube efficiency of the pixels (settings: detector parameter he3_efficiency)."""
+        from .detector_efficiency import REQUIRED_KEYS
+        missing = [key for key in REQUIRED_KEYS if key not in (settings or {})]
+        if missing:
+            raise ValueError(f"The detector efficiency needs the detector parameter he3_efficiency with "
+                             f"{', '.join(REQUIRED_KEYS)} (missing: {', '.join(missing)}); this instrument has none: give "
+                             "them in an instrument definition file (-i NAME.json)")
+        self.efficiency_settings = dict(settings)
+        self._efficiency = None
+
+    @property
+    def efficiency(self):
+        """The efficiency table (He3Efficiency: efficiency(pixels, wavelength)), None if not enabled."""
+        if self.efficiency_settings is None:
+            return None
+        if self._efficiency is None:
+            from .detector_efficiency import detector_efficiency
+            self._efficiency = detector_efficiency(self, self.efficiency_settings)
+        return self._efficiency
 
     @property
     def histogram_shape(self) -> Tuple[int, ...]:
@@ -162,6 +186,8 @@ class Detector:
         return np.where(found, order[position], 0), found
 
     def __getattr__(self, name):
+        if name.startswith('_') or name == 'efficiency_settings':
+            raise AttributeError(name)
         if name in _PANEL_ATTRIBUTES:
             raise ValueError(f"This analysis needs a single flat detector panel facing the beam; the detector has the "
                              f"banks {[b.name for b in self.__dict__.get('banks', [])]} (use the per-pixel analyses: "

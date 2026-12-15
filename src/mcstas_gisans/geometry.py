@@ -54,6 +54,8 @@ FWHM_TO_SIGMA = 1.0 / 2.355   # the factor used throughout (Detector.sigma_*)
 _BANK_KEYS = {'size', 'pixels', 'pixel_size', 'centre', 'modules', 'module_gap', 'x_pixel_centres', 'y_pixel_centres',
               'rotation', 'tilt', 'first_detector_number', 'resolution', 'origin', 'x_axis', 'y_axis',
               'direct_beam_centre_offset'}
+# detector-level keys that are not geometry (the He-3 efficiency settings of detector_efficiency.py)
+_DETECTOR_ONLY_KEYS = {'he3_efficiency'}
 
 
 @dataclass
@@ -307,10 +309,10 @@ def banks_from_parameters(det_params: Dict[str, Any], distance: float) -> List[B
         banks = geometry_from_nexus(det_params['nexus_geometry'], det_params.get('nexus_detectors'),
                                     det_params.get('resolution', [0.0, 0.0]))
     elif 'banks' in det_params:
-        unknown = set(det_params) - _BANK_KEYS - {'banks'}
+        unknown = set(det_params) - _BANK_KEYS - _DETECTOR_ONLY_KEYS - {'banks'}
         if unknown:
             raise ValueError(f"detector: unknown keys {sorted(unknown)} next to 'banks' (bank keys: {sorted(_BANK_KEYS)})")
-        defaults = {k: v for k, v in det_params.items() if k not in ('banks', 'direct_beam_centre_offset')}
+        defaults = {k: v for k, v in det_params.items() if k not in {'banks', 'direct_beam_centre_offset'} | _DETECTOR_ONLY_KEYS}
         offset = det_params.get('direct_beam_centre_offset', [0.0, 0.0])
         definitions = det_params['banks']
         if isinstance(definitions, dict):
@@ -322,7 +324,7 @@ def banks_from_parameters(det_params: Dict[str, Any], distance: float) -> List[B
             raise ValueError("the detector has an empty 'banks' list")
         banks = [bank_from_definition(name, d, defaults, distance, offset) for name, d in definitions]
     else:
-        single = dict(det_params)
+        single = {k: v for k, v in det_params.items() if k not in _DETECTOR_ONLY_KEYS}
         offset = single.pop('direct_beam_centre_offset', [0.0, 0.0])
         banks = [bank_from_definition('detector', single, {}, distance, offset)]
     offset = 0

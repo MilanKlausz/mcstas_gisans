@@ -79,6 +79,10 @@ This project includes the following third-party files:
   - Copyright and attribution:
     - Nicolò Paracini; H Boyd; CARDENAS; Christopher J. Garvey; GUTFREUND Philipp; LARSSON Johan; PORCAR Lionel and WOLFF Maximilian. (2021). Effect of membrane curvature on lipid in-plane sorting: A GISANS study of nanoparticle supported lipid bilayers.. Institut Laue-Langevin (ILL) doi:10.5291/ILL-DATA.8-02-912
 
+# Acknowledgements
+
+The CSNS VSANS D3 detector layout (tube positions, module and bank gaps, the right-bank offset) and its default beam centre follow the CSNS VSANS data-reduction scripts of Taisen Zuo (CSNS); the instrument is described in T. Zuo et al., J. Appl. Cryst. 57 (2024) 380.
+
 # Citation
 
 If this simulation framework proved to be useful for your work, we would appreciate it if you would use the following primary reference in your work:

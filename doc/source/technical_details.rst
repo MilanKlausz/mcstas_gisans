@@ -180,7 +180,12 @@ rate of the model is the one of the pulses that pass). Example: CSNS VSANS D3 in
 records 16.733–96.733 ms after T0 (the ``time_of_flight`` edges of the measured file):
 ``--tof_frame_period 80 --tof_frame_start 16.733``; this band arrives at 18.6–94.8 ms, inside the window, so nothing is
 folded, but neutrons outside the band (e.g. leaking through the choppers) land where the measurement records them.
-Without the options nothing is folded (as before).
+Without the options nothing is folded (as before). Before a measurement, when there is no file to take the window
+from, ``--tof_frame_band LAMBDA_MIN LAMBDA_MAX`` (instead of ``--tof_frame_start``) places the centre of the band in the
+middle of the window, :math:`t_\mathrm{start} = L\,\lambda_\mathrm{centre} / 3956 - T/2` with :math:`L` the
+source-detector distance: the rule with which the CSNS data acquisition sets its detector delay (CSNS VSANS D3, 33.5 m:
+``--tof_frame_period 80 --tof_frame_band 2.2 11.2`` gives 16.736 ms, the files 16.733 ms; the normal 2.2–6.7 Å band
+at 25 Hz, ``--tof_frame_period 40 --tof_frame_band 2.2 6.7``, 17.68 ms).
 
 .. _wfm_mode_section:
 

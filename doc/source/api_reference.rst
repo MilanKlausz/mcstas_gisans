@@ -49,6 +49,7 @@ Utilities
    mcstas_gisans.preconditioning
    mcstas_gisans.masking
    mcstas_gisans.detector
+   mcstas_gisans.detector_efficiency
    mcstas_gisans.particle_calculations
    mcstas_gisans.parameters
    mcstas_gisans.experiment_time

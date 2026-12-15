@@ -13,6 +13,15 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- He-3 tube detector efficiency (`detector_efficiency.py`, off by default): `mg_run --detector_efficiency` (and
+  `mg_beam_centre_correction --detector_efficiency` for the intensity factor) weights every detected neutron with the
+  efficiency of its pixel at its wavelength, from the detector key `he3_efficiency` (`pressure_bar`, `tube_radius`,
+  `tube_axis`, optional `temperature`, `tube_pitch`, `wall_transmission`); tube-array geometry after Karge, Gilles and
+  Busch, J. Appl. Cryst. 50 (2017) 1382, every ray traced through the tube cylinders. Parameters for the built-in
+  `d22`, `sans2d` and `csns_vsans`. Documented in "Defining an instrument and its detector".
+- `--tof_frame_band LAMBDA_MIN LAMBDA_MAX` (with `--tof_frame_period`): the TOF window that centres the band on the
+  detector (start = L lambda_centre / 3956 - period / 2, the rule of the CSNS data acquisition), for simulations made
+  before a measurement.
 - `tools/bornagain_macos`: the scripts that build self-contained BornAgain wheels (23.0, 24.1, 25.0.0; Python 3.11
   and 3.12) on Apple silicon (`build_arm64.sh`, `fix_wheel_arm64.py`, `builder_env.yml`), with a walkthrough in
   INSTALL.md (review G-02b).
@@ -282,6 +291,10 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `csns_vsans`: nominal source-sample distance 22.0 m (was 22.1077 m) and D3 at 33.5 m from the moderator, the
+  distances of the CSNS VSANS data-reduction scripts (Taisen Zuo); the McStas model CSNS_VSANS_GISANS.instr has the
+  sample position as a parameter (`sample_z`, default 22.0 m). Simulations made with the earlier model:
+  `--instrument_nominal_source_sample_distance 22.1077`.
 - **Breaking:** the Qz band of the Qy profile is one option in `mg_fit` and `mg_plot`: `--qz_band QZ_MIN QZ_MAX`
   [1/nm] replaces `--q_min`/`--q_max` (and `-q` of `mg_plot`); QZ_MIN <= QZ_MAX is required (equal values: the one Qz bin containing them, as before in `mg_plot`; in
   `mg_fit` equal values were "no band" and are now a one-bin band). Defaults unchanged:

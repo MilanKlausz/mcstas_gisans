@@ -138,12 +138,32 @@ def neutron_angle_windows(region, particles, instrument, iterations=3):
     return window + np.array([-margin, margin, -margin, margin])
 
 
-def tof_frame(args) -> Optional[Tuple[float, float]]:
-    """(start, period) [s] of the recorded TOF window (--tof_frame_start/--tof_frame_period [ms]), None without folding."""
+def tof_frame_band_start(band, period, flight_path) -> float:
+    """
+    Start [s] of the TOF window that centres the band on the detector (--tof_frame_band): the time of flight of the
+    band-centre wavelength over the flight path [m] minus half the period [s]. This is how the CSNS data acquisition
+    sets the detector delay (CSNS VSANS D3, 2.2-11.2 AA, 80 ms, 33.5 m: 16.733 ms, the first time_of_flight edge of
+    the measured files).
+    """
+    from .particle_calculations import V2L
+    centre = 0.5 * (float(band[0]) + float(band[1]))
+    return flight_path * centre / V2L - 0.5 * period
+
+
+def tof_frame(args, instrument=None) -> Optional[Tuple[float, float]]:
+    """(start, period) [s] of the recorded TOF window (--tof_frame_start or --tof_frame_band, --tof_frame_period [ms]),
+    None without folding. --tof_frame_band needs the instrument (the source-detector distance)."""
     period = getattr(args, 'tof_frame_period', None)
     if period is None:
         return None
-    return float(getattr(args, 'tof_frame_start', 0.0) or 0.0) * 1e-3, float(period) * 1e-3
+    period = float(period) * 1e-3
+    band = getattr(args, 'tof_frame_band', None)
+    if band is not None:
+        if instrument is None:
+            raise ValueError("--tof_frame_band needs the instrument (source-detector distance)")
+        path = instrument.nominal_source_sample_distance + instrument.sample_detector_distance
+        return tof_frame_band_start(band, period, path), period
+    return float(getattr(args, 'tof_frame_start', 0.0) or 0.0) * 1e-3, period
 
 
 def hits_sample(args, particles):
@@ -242,7 +262,8 @@ def pack_parameters(args, particle_type):
         outgoing_directions_horizontal = outgoing_directions
         outgoing_directions_vertical = outgoing_directions
 
-    if tof_frame(args) is not None and not instrument.is_tof_instrument:
+    frame = tof_frame(args, instrument)
+    if frame is not None and not instrument.is_tof_instrument:
         raise ValueError(f"--tof_frame_period: {args.instrument} is not a TOF instrument (the TOF is not recorded).")
     return {
         'outgoing_directions_horizontal': outgoing_directions_horizontal,
@@ -263,5 +284,5 @@ def pack_parameters(args, particle_type):
         'analyzer_transmission': args.analyzer_transmission,
         'bornagain_number_of_threads': args.bornagain_number_of_threads,
         'random_seed': getattr(args, 'seed', None),
-        'tof_frame': tof_frame(args),
+        'tof_frame': frame,
     }

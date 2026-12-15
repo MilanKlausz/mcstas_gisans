@@ -66,7 +66,8 @@ This form, and only this one, supports the detector-image analyses (monochromati
 
 List the banks under ``banks``. Every bank takes the keys of form 1 and its ``centre``. Keys given next to ``banks``
 are defaults for all banks, and ``direct_beam_centre_offset`` moves the whole detector. This is the CSNS VSANS D3
-detector (the built-in ``csns_vsans``): two banks of 64 tubes, in modules of 16 tubes with 2 mm gaps:
+detector (the built-in ``csns_vsans``): two banks of 64 tubes, in modules of 16 tubes with 2 mm gaps (the layout and
+the default beam centre of the CSNS VSANS data-reduction scripts of Taisen Zuo, CSNS):
 
 .. code-block:: javascript
 
@@ -128,6 +129,41 @@ Every ``NXdetector`` (or the ones listed in ``nexus_detectors``) with a two-dime
 bank. A detector with more dimensions is split into banks over its last two dimensions. The pixels of a bank must form
 a flat grid of rows and columns (gaps between modules are allowed); the facility pixel numbers come from
 ``detector_number``.
+
+.. _detector_efficiency_section:
+
+Detector efficiency (He-3 tubes)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default every neutron reaching a pixel is counted. With ``mg_run --detector_efficiency`` (and
+``mg_beam_centre_correction --detector_efficiency`` for the intensity factor) every detected neutron is weighted with
+the efficiency of the He-3 tube pixel it hits, at its wavelength. The detector needs the key ``he3_efficiency`` (next
+to the geometry keys, valid for every bank):
+
+.. code-block:: javascript
+
+   "he3_efficiency": {"pressure_bar": 15.0, "tube_radius": 0.00375, "tube_axis": "y"}
+
+- ``pressure_bar``: the He-3 pressure; ``temperature`` [K] (default 293.15) sets the gas density.
+- ``tube_radius`` [m]: the inner radius of the tubes.
+- ``tube_axis``: ``"x"`` or ``"y"``, the axis of the panel or bank along the tubes. The tube pitch is the pixel width
+  across the tubes (or ``tube_pitch`` [m]) and the pixel length along the tubes is the pixel size along them.
+- ``wall_transmission`` (default 1): a wavelength-independent factor for the tube walls or windows.
+
+The model follows the tube-array geometry of Karge, Gilles and Busch, *J. Appl. Cryst.* 50 (2017) 1382: a neutron is
+detected in a pixel if the gas of that pixel's part of the tube absorbs it; gas it crosses before (the same tube
+before the pixel, the neighbouring tubes) absorbs it first. Every ray from the sample through the tube is traced
+exactly, and the efficiency of a pixel is the absorbed fraction of the neutrons aimed at it, averaged over the tube's
+cross-section (absorption cross section of He-3: 5333 b at 1.798 Å, proportional to the wavelength). Over the small
+angles of a SANS detector the efficiency depends almost only on the wavelength (neighbouring tubes shadow each other
+only for rays more oblique than about 20°); for example 0.71 at 2 Å, 0.96 at 6 Å and 0.99 at 11 Å for 15 bar and
+3.75 mm. It does not include the strip between the tubes that no tube covers (a constant factor :math:`2r/p`).
+
+The built-in ``d22``, ``sans2d`` and ``csns_vsans`` carry these parameters (from the facility descriptions; see the
+comments in ``instrument_defaults.py``). A wavelength-independent intensity factor from a comparison of a simulated
+and a measured direct beam absorbs the mean efficiency, but not its wavelength dependence: for time-of-flight data
+the option matters, unless the intensity is normalised per wavelength with a measured direct beam
+(``--intensity_factor_spectrum``), which carries the same efficiency.
 
 Command line overrides
 ----------------------

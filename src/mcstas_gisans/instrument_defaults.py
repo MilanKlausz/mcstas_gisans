@@ -74,18 +74,26 @@ instrument_defaults = {
             'pixels': [512, 120],
             # along the tubes (x): <= 8 mm FWHM measured for the SANS2d tube array (Duxbury et al., JINST 9 C12051,
             # 2014); consistent with the direct beam 60993 for the 20 mm source aperture; across: the tube pitch
-            'resolution': [0.008, 0.0] #fwhm[m]
+            'resolution': [0.008, 0.0], #fwhm[m]
+            # He-3 tubes (mg_run --detector_efficiency): 8 mm diameter, 15 bar (Duxbury et al. 2014); horizontal tubes
+            # along x; inner radius 3.75 mm assumed (0.25 mm wall: not published)
+            'he3_efficiency': {'pressure_bar': 15.0, 'tube_radius': 0.00375, 'tube_axis': 'x'},
         },
     },
     'csns_vsans': { #CSNS VSANS (BL14), TOF. McStas model CSNS_VSANS_GISANS.instr (csns_vsans_local), from the CSNS
         # normal-mode model VSANS_Normal_Mode2.5mColli.instr; normal mode 2.2-6.7 AA or frame skipping 2.2-11.3 AA;
-        # GISANS mode with four-blade slits (12.114, 20.3131, ~21.7 m from the moderator)
-        # moderator (z=0, t=0) to armSample along the beam axis: sample aperture A2 at 22.0077 m + 0.1 m
-        'nominal_source_sample_distance' : 22.1077, #[m]
-        'sample_detector_distance' : 11.5, #[m] D3 (fixed at 11.5 m in experiments)
+        # GISANS mode with four-blade slits (12.114, 20.3131 m and fb3_z from the moderator)
+        # distances of the CSNS VSANS data-reduction scripts of Taisen Zuo (CSNS): nominal sample position 22.0 m from
+        # the moderator, D3 fixed at 33.5 m from the moderator (sample-D3 11.5 m; the McStas model puts its sample at
+        # sample_z = 22.0 m and its D3 monitor at 33.5 m). A sample environment that moves the sample (e.g. +85 mm with
+        # the sample changer) changes both: --instrument_nominal_source_sample_distance 22.085
+        # --instrument_sample_detector_distance 11.415. Simulations with the McStas model before 2026-12-15 (sample at
+        # 22.1077 m): --instrument_nominal_source_sample_distance 22.1077.
+        'nominal_source_sample_distance' : 22.0, #[m]
+        'sample_detector_distance' : 11.5, #[m] D3 at 33.5 m from the moderator
         'tof_instrument' : True, # no mcpl_monitor_name / t0 monitor: use --no_mcpl_filtering and --no_t0_correction
-        # D3 (He-3 tubes): two banks, left and right of the beam, at 11.5 m (Zuo et al., J. Appl. Cryst. 2024), in the
-        # layout of the CSNS reduction script data_reduce_D3.py: per bank 64 vertical tubes (pitch 8.5 mm) in 4
+        # D3 (He-3 tubes): two banks, left and right of the beam, at 11.5 m (Zuo et al., J. Appl. Cryst. 57 (2024) 380),
+        # in the layout of the CSNS VSANS data-reduction scripts of Taisen Zuo (CSNS; data_reduce_D3.py): per bank 64 vertical tubes (pitch 8.5 mm) in 4
         # modules of 16 with 2 mm gaps (bank 550 mm wide), 250 pixels of 4 mm (pixel 0 at the bottom, checked on a
         # direct beam); 6.4 mm between the banks (the script's -2 mm shift of the right bank included); module31
         # (tubes 0-63) at -x, module32 at +x (the script's x sign assumed to be the NeXus one: unconfirmed). Pixel
@@ -100,6 +108,9 @@ instrument_defaults = {
             'modules': [4, 1],
             'module_gap': [0.002, 0.0], #[m]
             'resolution': [0.0, 0.008], #fwhm[m]
+            # He-3 tubes (mg_run --detector_efficiency): the values of Taisen Zuo's efficiency calculation (20 bar,
+            # inner radius 3.6 mm, aluminium windows 0.97^4; his pressure unit, atm or bar, is unconfirmed: 1.3 %)
+            'he3_efficiency': {'pressure_bar': 20.0, 'tube_radius': 0.0036, 'tube_axis': 'y', 'wall_transmission': 0.885},
             'banks': {
                 'module31': {'centre': [-0.2782, 0.0], 'first_detector_number': 1311000001},
                 'module32': {'centre': [0.2782, 0.0], 'first_detector_number': 1321000001},
@@ -118,7 +129,10 @@ instrument_defaults = {
             'pixels': [128, 256],
             # FWHM [m]; along the tubes (y) 7 mm from four measured direct beams (2026-10-13: individual best values
             # 6-8.5 mm, mg_beam_centre_correction --profile_resolutions); earlier 4 mm (one pixel) was too narrow
-            'resolution': [0.0, 0.007]
+            'resolution': [0.0, 0.007],
+            # He-3 tubes (mg_run --detector_efficiency): 128 Reuter-Stokes tubes, 8 mm diameter, 8 mm pitch (ILL D22
+            # pages), 15 bar (ILL); inner radius 3.75 mm assumed (0.25 mm wall: not published)
+            'he3_efficiency': {'pressure_bar': 15.0, 'tube_radius': 0.00375, 'tube_axis': 'y'},
         },
     }
 }
@@ -252,6 +266,8 @@ def resolve_instrument_parameters(instrument_name, args=None, prefix='instrument
         tof = getattr(args, prefix + 'tof_instrument', None)
         if tof is not None:
             params['tof_instrument'] = (tof == 'true')
+        if prefix == 'instrument_' and getattr(args, 'detector_efficiency', False):
+            params['detector_efficiency'] = True
         for flag, key in _DETECTOR_OVERRIDE_KEYS.items():
             value = getattr(args, prefix + flag, None)
             if value is None:

@@ -95,8 +95,10 @@ def find_required_centre_offset(filepath, beam_angle=None, wavelength=6.0, sampl
     return offset
 
 
-def _instrument(instrument_name, offset, beam_angle, wavelength, sample_orientation, alpha=0.0, detector_resolution=None):
+def _instrument(instrument_name, offset, beam_angle, wavelength, sample_orientation, alpha=0.0, detector_resolution=None,
+                detector_efficiency=False):
     params = copy.deepcopy(instrument_defaults[instrument_name])
+    params['detector_efficiency'] = bool(detector_efficiency)
     params.setdefault('detector', copy.deepcopy(default_detector))
     params['detector']['direct_beam_centre_offset'] = list(offset)
     if detector_resolution is not None:
@@ -194,6 +196,7 @@ def image_statistics(image, detector, window=None):
 
 
 def simulate_direct_beam(mcpl_path, offset, beam_angle=None, wavelength=6.0, sample_orientation=1, instrument_name='d22', seed=0,
+                         detector_efficiency=False,
                          detector_resolution=None):
     """
     Ray-trace the neutrons of a McStas MCPL file (at the sample position) straight to the detector,
@@ -204,7 +207,8 @@ def simulate_direct_beam(mcpl_path, offset, beam_angle=None, wavelength=6.0, sam
     """
     from .input_output import get_particles
     from .preconditioning import transform_to_bornagain_coordinate_system, calculate_beam_angle
-    instrument = _instrument(instrument_name, offset, beam_angle, wavelength, sample_orientation, detector_resolution=detector_resolution)
+    instrument = _instrument(instrument_name, offset, beam_angle, wavelength, sample_orientation, detector_resolution=detector_resolution,
+                             detector_efficiency=detector_efficiency)
     particles, _, _ = get_particles(mcpl_path, 1.0, [float('-inf'), float('inf')], 0.0, use_polarization=False)
     p, _, _, _, vx, vy, vz, lam = particles.T[:8]
     info = {
@@ -217,14 +221,17 @@ def simulate_direct_beam(mcpl_path, offset, beam_angle=None, wavelength=6.0, sam
     rng = np.random.RandomState(seed)  # detector resolution smearing (the numbers of np.random.seed(seed))
     pixel, valid, _ = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
     image = np.zeros((instrument.detector.pixels_x_nexus, instrument.detector.pixels_y_nexus))
-    np.add.at(image.reshape(-1), pixel[valid], weight[valid])
+    detected = weight[valid]
+    if instrument.detector.efficiency is not None:   # mg_run --detector_efficiency: the same weighting as the run
+        detected = detected * instrument.detector.efficiency(pixel[valid], lam[valid])
+    np.add.at(image.reshape(-1), pixel[valid], detected)
     return image, info, instrument
 
 
 def compare_with_simulated_direct_beam(filepath, mcpl_path, offset, beam_angle=None, wavelength=6.0, sample_orientation=1,
                                        instrument_name='d22', nxs_data_path=None, experiment_time=None, figure=None,
                                        savename='beam_centre_check', residual_warning_pixels=0.5, beam_window=None,
-                                       profile_resolutions=None):
+                                       profile_resolutions=None, detector_efficiency=False):
     """
     Cross-check the detector offset with a direct-beam simulation of the McStas beam: report the
     centroid residual (simulated - measured), the spot widths, the MCPL beam angle and wavelength,
@@ -236,7 +243,8 @@ def compare_with_simulated_direct_beam(filepath, mcpl_path, offset, beam_angle=N
     axis, the tubes of D22) adds a simulated beam for each of them.
     """
     measured = read_nexus_raw(filepath, nxs_data_path)
-    simulated, info, instrument = simulate_direct_beam(mcpl_path, offset, beam_angle, wavelength, sample_orientation, instrument_name)
+    simulated, info, instrument = simulate_direct_beam(mcpl_path, offset, beam_angle, wavelength, sample_orientation, instrument_name,
+                                                       detector_efficiency=detector_efficiency)
     det = instrument.detector
     spot_meas = beam_spot(measured, det, beam_window, label="measured direct beam")
     spot_sim = beam_spot(simulated, det, spot_meas['half'], label="simulated direct beam")  # the same window size
@@ -276,6 +284,7 @@ def compare_with_simulated_direct_beam(filepath, mcpl_path, offset, beam_angle=N
             if abs(res - default_res[1]) < 1e-9:
                 continue
             image, _, _ = simulate_direct_beam(mcpl_path, offset, beam_angle, wavelength, sample_orientation, instrument_name,
+                                               detector_efficiency=detector_efficiency,
                                                detector_resolution=[default_res[0], res])
             sims.append(("simulated, detector FWHM %.1f mm" % (res * 1e3), image))
         results['profiles'] = direct_beam_profiles_figure(measured, sims, x_rel, y_rel, figure, f"{savename}_profiles")
@@ -556,6 +565,7 @@ def create_argparser():
     parser.add_argument('--verbose', action='store_true', help="Show the debug messages (the direct-beam centroid and the predicted landing point).")
     check = parser.add_argument_group('Cross-checks (optional)')
     check.add_argument('--mcpl', type=str, default=None, help="McStas MCPL file of the direct-beam configuration: ray-trace it with the found offset and compare the simulated with the measured direct beam (centroid residual, widths, beam angle, wavelength, intensity factor).")
+    check.add_argument('--detector_efficiency', action='store_true', help="Weight the simulated direct beam with the He-3 tube efficiency of the instrument's detector (detector parameter he3_efficiency), as mg_run --detector_efficiency does: use it for the intensity factor of simulations made with that option.")
     check.add_argument('--experiment_time', type=float, default=None, help="Duration of the direct-beam measurement [s], for the intensity factor (with --mcpl).")
     check.add_argument('--figure', choices=['png', 'pdf', 'show'], default=None, help="Figures with the found centres and the windows used to find them: the measured and simulated direct beam (with --mcpl) and the incident-angle measurement (with --sample_nxs). Save as png/pdf, or show them.")
     check.add_argument('--profile_resolutions', type=float, nargs='+', default=None, metavar='FWHM',
@@ -614,7 +624,8 @@ def main():
                                                sample_orientation=args.sample_orientation, instrument_name=args.instrument,
                                                nxs_data_path=args.nxs_data_path, experiment_time=args.experiment_time,
                                                figure=args.figure, savename=args.savename, beam_window=args.beam_window,
-                                               profile_resolutions=args.profile_resolutions)
+                                               profile_resolutions=args.profile_resolutions,
+                                               detector_efficiency=args.detector_efficiency)
         if args.sample_nxs:
             alpha_measured = measure_incident_angle(args.sample_nxs, args.filepath, args.instrument, args.sample_orientation, args.nxs_data_path,
                                                     beam_window=args.beam_window, specular_window=args.specular_window,
