@@ -156,7 +156,7 @@ before the pixel, the neighbouring tubes) absorbs it first. Every ray from the s
 exactly, and the efficiency of a pixel is the absorbed fraction of the neutrons aimed at it, averaged over the tube's
 cross-section (absorption cross section of He-3: 5333 b at 1.798 Å, proportional to the wavelength). Over the small
 angles of a SANS detector the efficiency depends almost only on the wavelength (neighbouring tubes shadow each other
-only for rays more oblique than about 20°); for example 0.71 at 2 Å, 0.96 at 6 Å and 0.99 at 11 Å for 15 bar and
+only for rays more oblique than about 20°); for example 0.70 at 2 Å, 0.95 at 6 Å and 0.99 at 11 Å for 15 bar and
 3.75 mm. It does not include the strip between the tubes that no tube covers (a constant factor :math:`2r/p`).
 
 The built-in ``d22``, ``sans2d`` and ``csns_vsans`` carry these parameters (from the facility descriptions; see the
