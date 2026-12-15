@@ -149,7 +149,7 @@ difference between them.
    *The measurement (left), the simulation (middle), their relative difference (right) and the* :math:`Q_y` *profiles
    of the band between the dashed lines (bottom).*
 
-To fit the sample parameters to the measurement, see :doc:`fitting_guide` (its section 9 fits this example).
+To fit the sample parameters to the measurement, see :doc:`fitting_guide` (:ref:`fit-example` fits this example).
 
 What's Next?
 ------------

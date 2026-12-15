@@ -36,7 +36,7 @@ def poisson_deviance_with_mc(counts: np.ndarray, expected: np.ndarray, mc_varian
     P(N | N) is the saturated Poisson term, so a perfect model gives ~1 per pixel. Without Monte
     Carlo variance this is the Poisson deviance of generalised linear models, also known as the
     Cash statistic (Cash, ApJ 228 (1979) 939) or the Baker-Cousins likelihood chi-square (Baker &
-    Cousins, NIM 221 (1984) 437). See the fitting guide of the documentation.
+    Cousins, NIM 221 (1984) 437). See the page on loss functions (fitting_losses) of the documentation.
     """
     from scipy.special import gammaln, betaln, xlogy
     counts = np.asarray(counts, dtype=float)

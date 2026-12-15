@@ -42,7 +42,7 @@ def create_argparser() -> argparse.ArgumentParser:
     parser.add_argument('--no_gravity', default=False, action='store_true', help='Do not take into account gravity.')
     parser.add_argument('-v', '--verbose', default=False, action='store_true', help='Show the debug messages (e.g. the simulated angle range).')
 
-    clusterGroup = parser.add_argument_group('Several cluster nodes', 'Process the neutrons of every simulation on several nodes of a cluster job: this process coordinates and runs --parallel_processes processes itself, and every other node runs mg_cluster_worker (see the fitting guide). The results are identical to a single-node run with the same --seed.')
+    clusterGroup = parser.add_argument_group('Several cluster nodes', 'Process the neutrons of every simulation on several nodes of a cluster job: this process coordinates and runs --parallel_processes processes itself, and every other node runs mg_cluster_worker (see the documentation page clusters). The results are identical to a single-node run with the same --seed.')
     clusterGroup.add_argument('--cluster_nodes', type=int, default=1, help='Number of nodes, including this one (1: no other nodes). This process waits for --cluster_nodes - 1 mg_cluster_worker processes to connect.')
     clusterGroup.add_argument('--cluster_address_file', default=None, help='File (on a file system shared by the nodes) where this process writes its address and a random key for the workers; give the same file to mg_cluster_worker --address_file. Default: ~/.mcstas_gisans_cluster/address_<Slurm job ID>.json.')
     clusterGroup.add_argument('--cluster_timeout', type=float, default=600.0, help='Seconds to wait for the workers to connect.')

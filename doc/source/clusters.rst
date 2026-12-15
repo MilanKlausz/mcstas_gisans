@@ -271,7 +271,7 @@ member, so its trial points, and the fit, differ from a fit without it; the loss
 Fits longer than the time limit
 -------------------------------
 
-Fits continue in their ``--output_dir`` automatically (see :doc:`fitting_guide`, section 5.3 "Batch jobs that continue themselves").
+Fits continue in their ``--output_dir`` automatically (see :ref:`fit-batch-continue`).
 ``examples/slurm/chain_fit.sh`` is a batch script that submits its own successor, so that a fit runs as a chain of jobs
 until it is done.
 

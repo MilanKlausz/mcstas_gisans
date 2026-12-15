@@ -1,5 +1,5 @@
 #!/bin/bash
-# A fit longer than the time limit of the queue, as a chain of jobs of this script (doc: fitting guide, section 5.3).
+# A fit longer than the time limit of the queue, as a chain of jobs of this script (doc: fitting_optimisers, "Batch jobs that continue themselves").
 #
 # Every job submits its successor when it starts, with a dependency that is met only if this job ends abnormally (time
 # limit, node failure); a job that finishes normally (the fit is done) leaves a dependency that can never be met, and

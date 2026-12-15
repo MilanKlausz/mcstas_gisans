@@ -185,8 +185,8 @@ Each ``--fit`` takes the parameter name followed by the initial value (``--fit r
      --max_evals 20 --output_dir fit_example
 
 This fits the sphere radius and the lattice parameter of the built-in ``silica_100nm_air`` model to the D22 measurement
-included in the repository (``data/paper``; the settings are explained in :doc:`quickstart`, the fit in section 9 of
-the :doc:`fitting_guide`).
+included in the repository (``data/paper``; the settings are explained in :doc:`quickstart`, the fit in
+:ref:`fit-example`).
 
 A measurement recorded in several files (e.g. three runs of one hour) is passed as multiple ``--nxs`` files: they are
 summed, and ``--experiment_time`` is their total time. With the other options as above:
@@ -197,6 +197,8 @@ summed, and ``--experiment_time`` is their total time. With the other options as
 
 **Custom Sample Models:**
 The ``--model`` argument dynamically imports either a built-in Python script from the ``bornagain_samples/`` directory, or a local file (absolute path, or relative to your current working directory). To create a custom parameterized sample for fitting, add a Python file containing a ``get_sample(**kwargs)`` function that builds and returns a BornAgain sample (``ba.Sample``). The framework automatically parses the ``--fit``/``--scan``/``--sample_arguments`` CLI flags and passes the corresponding values as kwargs into your function (any kwarg not accepted by your ``get_sample`` signature — unless it declares ``**kwargs`` — is ignored with a warning).
+
+.. _joint-fitting:
 
 Joint / dual-sample fitting
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~

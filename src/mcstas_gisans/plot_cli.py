@@ -17,7 +17,7 @@ def create_argparser():
                              "mg_fit saves at the end of a fit (monochromatic fits). --q_min/--q_max given explicitly "
                              "override the band; --y_plot_range, --z_plot_range, --intensity_min, --savename, --png/--pdf apply.")
     parser.add_argument('-f', '--filename', nargs = '*', help = 'Simulation file[s] of mg_run / mg_fit: .h5 (monochromatic detector images) or .nxs (TOF events).')
-    parser.add_argument('-l', '--label', nargs = '*', help = 'Label for input[s].')
+    parser.add_argument('-l', '--label', nargs = '*', help = 'Label for input[s] (default: the file names; paths relative to their common directory where two files have the same name).')
     parser.add_argument('-s', '--savename', default='qPlot', required=False, help = 'Output image filename.')
     parser.add_argument('--pdf', action='store_true', help = 'Export figure as pdf.')
     parser.add_argument('--png', action='store_true', help = 'Export figure as png.')

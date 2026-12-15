@@ -252,7 +252,7 @@ midpoint), or ``name x0 min max`` (explicit initial guess and bounds). Here
 ``--fit radius 51 45 57`` starts the optimizer at a radius of 51 nm and searches between 45 nm and 57 nm. The fitted
 values are passed to ``get_sample`` as keyword arguments by name; as for ``--sample_arguments``, a name your function
 does not declare (and does not catch via ``**kwargs``) is ignored, with a warning printed to the console. The same fit
-of the built-in model is explained in section 9 of the :doc:`fitting_guide`.
+of the built-in model is explained in :ref:`fit-example`.
 
 Under the hood, ``mg_fit`` selects an optimizer with ``--optimizer``: ``nelder-mead`` (default),
 ``powell``, or ``differential-evolution`` (which requires finite bounds on every fitted

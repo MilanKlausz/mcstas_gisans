@@ -1,6 +1,7 @@
 """
 Tests for command line overrides of instrument parameters in the plot CLI
 """
+import os
 import pytest
 import sys
 import copy
@@ -60,3 +61,12 @@ def test_plot_instrument_overrides(patch_instrument_defaults, monkeypatch, instr
         # counts (pixels[0]/pixels[1]) map to the BornAgain frame's z/y (not y/z) axes.
         assert len(q_y) == int(pixels[1]) + 1
         assert len(q_z) == int(pixels[0]) + 1
+
+
+def test_default_labels_are_file_names(tmp_path):
+    """Review NEW-07: without --label/--nxs_label the plots are labelled with the file names (full paths overlapped
+    the subplot titles); files of the same name get their paths relative to the common directory."""
+    from mcstas_gisans.plot import default_labels
+    assert default_labels(['/a/b/run1.h5', 'c/run2.h5']) == ['run1.h5', 'run2.h5']
+    assert default_labels([str(tmp_path / 'x' / 'sim.h5'), str(tmp_path / 'y' / 'sim.h5'), 'other.h5']) == \
+        [os.path.join('x', 'sim.h5'), os.path.join('y', 'sim.h5'), 'other.h5']

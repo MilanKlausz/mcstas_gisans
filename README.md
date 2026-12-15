@@ -53,7 +53,7 @@ The quickstart of the documentation explains every option of these commands.
 
 - **Fitting sample models to measured data** (`mg_fit`): parameter scans, differential evolution, Nelder-Mead and
   Powell, a local polish of the global result, joint fits of two measurements, and automatic continuation of an
-  interrupted fit (fitting guide of the documentation).
+  interrupted fit (documentation: fitting_optimisers).
 - **Time-of-flight instruments**: ISIS SANS2D and CSNS VSANS instrument definitions, raw ISIS SANS2D files, and fits
   of wavelength slices (`mg_fit --wavelength_slice`). Not yet validated against measured TOF data (see the known
   issues of the documentation).

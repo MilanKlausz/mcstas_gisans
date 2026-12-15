@@ -340,5 +340,5 @@ orientation and detector offset as the fit itself.
      --max_evals 20 --output_dir fit_example
 
 See :doc:`fitting_guide` for choosing masks, optimizers and loss functions, judging
-the result, and this fit in detail (section 9), and :doc:`main_workflow`
-(section 4) for joint/dual-sample fitting.
+the result, and this fit in detail (:ref:`fit-example`), and :ref:`joint-fitting`
+in :doc:`main_workflow`.

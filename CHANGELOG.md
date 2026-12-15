@@ -279,6 +279,12 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   regression tests on the D22 paper data.
 
 ### Changed
+- `mg_plot` labels files without `--label`/`--nxs_label` by their file names (paths relative to their common
+  directory where two files have the same name) instead of the full paths, which overlapped the subplot titles
+  (review NEW-07).
+- Documentation: the fitting guide is split into four pages (review G-01): `fitting_guide` (preparing a fit, masks,
+  background, scans, outputs, run time, worked example), `fitting_optimisers`, `fitting_losses` and `fitting_tof`;
+  references by section number became links.
 - The measured-data readers only read (review C-06): `read_nexus_data` (which rotated the image and attached Q edges) is
   replaced by `read_nexus_raw` + `Instrument.image_in_sample_frame`; `read_sans2d_raw` / `read_sans2d_tof_counts`
   return the counts per pixel `(pixels, TOF bins)` with `detector_number` (instead of `[ix, iy, TOF bin]`);

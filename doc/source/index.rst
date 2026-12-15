@@ -22,6 +22,9 @@ This framework facilitates the modelling and analysis of GISANS (Grazing Inciden
    main_workflow
    replicating_measurements
    fitting_guide
+   fitting_optimisers
+   fitting_losses
+   fitting_tof
    custom_sample
    instrument_definition
    clusters

@@ -20,6 +20,22 @@ from .coordinates import resolve_sample_normal
 logger = logging.getLogger(__name__)
 
 
+
+def default_labels(paths):
+    """Plot labels of files without --label/--nxs_label: the file names, or, where two files have the same name, the
+    paths relative to their common directory (full paths overlap the subplot titles, review NEW-07)."""
+    paths = [str(p) for p in paths]
+    names = [os.path.basename(p) for p in paths]
+    if len(set(names)) == len(names):
+        return names
+    labels = list(names)
+    for name in set(n for n in names if names.count(n) > 1):
+        same = [i for i, n in enumerate(names) if n == name]
+        common = os.path.commonpath([os.path.dirname(os.path.abspath(paths[i])) for i in same])
+        for i in same:
+            labels[i] = os.path.relpath(os.path.abspath(paths[i]), common)
+    return labels
+
 def get_plot_ranges(datasets: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]], 
                     y_plot_range: Optional[List[float]], 
                     z_plot_range: Optional[List[float]]) -> Tuple[List[float], List[float], float, float]:
@@ -261,7 +277,7 @@ def _load_nexus_datasets(args: Any, reference: Optional[Tuple[Dict[str, Any], Di
     orientation = int(args.nxs_sample_orientation) if getattr(args, 'nxs_sample_orientation', None) is not None else settings['sample_normal']
     nxs_instrument = Instrument(nxs_params, settings['alpha'], settings['wavelength'], orientation)
 
-    nxs_labels = args.nxs_label if args.nxs_label else [os.path.basename(f) for f in args.nxs]  # default to the file name
+    nxs_labels = args.nxs_label if args.nxs_label else default_labels(args.nxs)
     for nxs_filename, nxs_label in zip(args.nxs, nxs_labels):
         nxs_format = get_nxs_format(nxs_filename, getattr(args, 'nxs_format', 'auto'))
         if nxs_format in TOF_NXS_FORMATS:
@@ -323,7 +339,7 @@ def _load_sim_datasets(args: Any) -> Tuple[List[Tuple[np.ndarray, np.ndarray, np
     reference = None
     if not args.filename:
         return datasets, reference
-    labels = args.label if args.label else args.filename  # default to filename if no label is provided
+    labels = args.label if args.label else default_labels(args.filename)
     for filename, label in zip(args.filename, labels):
         params = None
         if filename.endswith('.h5') or filename.endswith('.nxs'):
