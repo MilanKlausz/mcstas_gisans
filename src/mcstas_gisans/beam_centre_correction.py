@@ -114,13 +114,18 @@ def _pixel_coordinates(detector):
     return x_rel, y_rel
 
 
-def _smoothed_maximum(image, allowed=None):
-    """Pixel of the maximum of the 3x3-median-filtered image, optionally among allowed pixels: an isolated hot
-    pixel is removed by the median, however many counts it has, while an extended spot keeps its level."""
+def _median_filtered(image):
+    """The 3x3-median-filtered image (zero outside): an isolated hot pixel is removed, an extended spot keeps its level."""
     padded = np.pad(image, 1)
     neighbours = np.stack([padded[1 + dx:padded.shape[0] - 1 + dx, 1 + dy:padded.shape[1] - 1 + dy]
                            for dx in (-1, 0, 1) for dy in (-1, 0, 1)])
-    filtered = np.median(neighbours, axis=0)
+    return np.median(neighbours, axis=0)
+
+
+def _smoothed_maximum(image, allowed=None):
+    """Pixel of the maximum of the 3x3-median-filtered image, optionally among allowed pixels: an isolated hot
+    pixel is removed by the median, however many counts it has, while an extended spot keeps its level."""
+    filtered = _median_filtered(image)
     if allowed is not None:
         filtered = np.where(allowed, filtered, -np.inf)
     return np.unravel_index(np.argmax(filtered), filtered.shape)
@@ -193,6 +198,300 @@ def image_statistics(image, detector, window=None):
     spot = beam_spot(image, detector, window)
     x_rel, y_rel = _pixel_coordinates(detector)
     return spot['centre'], spot['width'], x_rel, y_rel
+
+
+# ---- per-pixel path: detectors of banks (e.g. the two CSNS VSANS D3 banks) and time-of-flight files ----------------
+# The same method as the image path (offset = landing point of the unscattered beam - centroid of the measured spot,
+# with the detector at offset 0), on the pixel centres in the lab frame instead of a regular image grid, so that it
+# works for any detector form. Pixel positions are projected onto the plane z = sample-detector distance along the
+# line from the sample (exact for banks at that distance). For TOF data the counts of a wavelength slice are used, and
+# the gravity drop at the count-weighted sqrt(<lambda^2>) of the spot: the drop is proportional to lambda^2, so this is
+# the landing point of the centroid of a spot made of all the wavelengths of the slice.
+
+def _projected_positions(instrument, offset=(0.0, 0.0)):
+    """Pixel centres (n_pixels, 2) [m], NeXus x and y, projected onto the plane z = sample-detector distance."""
+    detector = instrument.detector
+    L = instrument.sample_detector_distance
+    positions = detector.get_pixel_positions(L)
+    return positions[:, :2] * (L / positions[:, 2:3])
+
+
+def _bank_pitch(bank):
+    return np.array([float(np.median(bank.x.upper - bank.x.lower)), float(np.median(bank.y.upper - bank.y.lower))])
+
+
+def _pixel_maximum(counts, detector):
+    """Flat index of the maximum of the per-bank 3x3-median-filtered counts, and the pixel pitch of its bank."""
+    for smooth in (_median_filtered, _box_summed):   # the 3x3 sum if the median is zero everywhere (a sparse simulation)
+        best, index, pitch = -np.inf, 0, None
+        for bank in detector.banks:
+            filtered = smooth(counts[bank.offset:bank.offset + bank.n_pixels].reshape(bank.shape)).reshape(-1)
+            k = int(np.argmax(filtered))
+            if filtered[k] > best:
+                best, index, pitch = filtered[k], bank.offset + k, _bank_pitch(bank)
+        if best > 0:
+            break
+    return index, pitch
+
+
+def _box_summed(image):
+    padded = np.pad(image, 1)
+    return sum(padded[1 + dx:padded.shape[0] - 1 + dx, 1 + dy:padded.shape[1] - 1 + dy] for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+
+
+def _bank_edges(detector):
+    """True for the pixels on the outer rows and columns of their bank."""
+    edge = np.zeros(detector.n_pixels, dtype=bool)
+    for bank in detector.banks:
+        e = np.zeros(bank.shape, dtype=bool)
+        e[0, :] = e[-1, :] = e[:, 0] = e[:, -1] = True
+        edge[bank.offset:bank.offset + bank.n_pixels] = e.reshape(-1)
+    return edge
+
+
+def beam_spot_pixels(counts, detector, positions, window=None, label="direct beam", warn=True):
+    """
+    beam_spot for counts per pixel (n_pixels,) of any detector: centre, RMS width, window half-sizes [m] (lab x, y,
+    in the plane of `positions`) and the pixels inside the window. Search from the maximum of the per-bank
+    3x3-median-filtered counts, then the same rectangle iteration as beam_spot. Warns if a noticeable part of the
+    spot lies in the outer pixels of a bank: the spot may be cut by a bank edge or the gap between banks.
+    """
+    X, Y = positions[:, 0], positions[:, 1]
+    k, pitch = _pixel_maximum(counts, detector)
+    centre = positions[k].copy()
+    if window is not None:
+        half = np.asarray(window, dtype=float)
+        centre, width, inside = _window_centroid(counts, X, Y, centre, half)
+    else:
+        half = INITIAL_WINDOW_PIXELS * pitch
+        for _ in range(50):
+            centre, width, inside = _window_centroid(counts, X, Y, centre, half)
+            new_half = np.maximum(BEAM_WINDOW_WIDTHS * width, pitch)
+            converged = np.allclose(new_half, half, rtol=1e-4, atol=0)
+            half = new_half
+            if converged:
+                break
+        centre, width, inside = _window_centroid(counts, X, Y, centre, half)
+    edge = _bank_edges(detector)
+    total = counts[inside].sum()
+    if warn and total > 0 and counts[inside & edge].sum() > EDGE_WARNING_FRACTION * total:
+        where = "a bank edge or the gap between banks" if len(detector.banks) > 1 else "the edge of the detector"
+        logger.warning(f"WARNING: the window of the {label} reaches {where} ({100 * counts[inside & edge].sum() / total:.1f}% of its "
+                       f"counts are in the outermost pixels of a bank): the spot may be cut off and its centre biased. "
+                       f"With --mcpl the simulation-matched offset does not have this bias (the simulation has the same pixels).")
+    return {'centre': centre, 'width': width, 'half': half, 'inside': inside}
+
+
+def read_direct_beam_pixels(filepath, instrument, nxs_format='auto'):
+    """
+    Measured counts placed in the instrument's pixels: (counts (n_pixels, n_tof_bins), tof_edges [s], metadata) for a
+    TOF file (CSNS VSANS, raw ISIS SANS2D), read by the facility pixel numbers (Detector.flat_index_of).
+    """
+    from .nexus_reader import read_tof_counts
+    detector = instrument.detector
+    modules = [bank.name for bank in detector.banks] if len(detector.banks) > 1 else None
+    data = read_tof_counts(filepath, nxs_format, modules)
+    index, found = detector.flat_index_of(data['detector_number'])
+    if not np.all(found):
+        raise ValueError(f"{filepath}: {int(np.count_nonzero(~found))} pixel numbers of the file are not pixels of the "
+                         f"instrument detector; check --instrument.")
+    counts = np.zeros((detector.n_pixels, data['counts'].shape[-1]))
+    np.add.at(counts, index, data['counts'])
+    return counts, np.asarray(data['tof_edges'], dtype=float), data
+
+
+def _slice_counts(counts, wavelengths, wavelength_slice):
+    """Counts per pixel of the (pixel, TOF bin) cells whose wavelength is in [min, max), and their wavelengths."""
+    lo, hi = wavelength_slice
+    selected = (wavelengths >= lo) & (wavelengths < hi)
+    return np.where(selected, counts, 0.0)
+
+
+def _effective_wavelength(cell_counts, wavelengths, inside):
+    """sqrt(<lambda^2>) of the counts of the pixels inside the window: the drop is proportional to lambda^2."""
+    w = cell_counts[inside]
+    return float(np.sqrt((w * wavelengths[inside] ** 2).sum() / w.sum()))
+
+
+def find_centre_offset_pixels(filepath, beam_angle=None, sample_orientation=1, instrument_name='csns_vsans',
+                              nxs_format='auto', wavelength_slices=None, beam_window=None):
+    """
+    Detector centre offset [x, y] (m) from a measured direct beam in a TOF file, for any detector form (banks
+    included): per wavelength slice (default: one slice over all TOF bins of the file) the centroid of the spot and
+    the landing point of the unscattered beam at the slice's sqrt(<lambda^2>). Returns a dict: 'offset' (mean of the
+    slices), 'slices' (list of dicts: slice, offset, centroid, landing, wavelength, counts, half), 'instrument'.
+    """
+    from .tof_slices import tof_bin_wavelengths
+    instrument = _instrument(instrument_name, [0.0, 0.0], beam_angle, None, sample_orientation)
+    detector = instrument.detector
+    counts, tof_edges, data = read_direct_beam_pixels(filepath, instrument, nxs_format)
+    wavelengths = tof_bin_wavelengths(instrument, tof_edges, instrument.nominal_source_sample_distance)
+    if counts.sum() <= 0:
+        raise ValueError(f"No counts on the detector in {filepath}.")
+    positions = _projected_positions(instrument)
+    if not wavelength_slices:
+        wavelength_slices = [(float(wavelengths.min()), float(np.nextafter(wavelengths.max(), np.inf)))]
+    results = []
+    for lo, hi in wavelength_slices:
+        cells = _slice_counts(counts, wavelengths, (lo, hi))
+        image = cells.sum(axis=1)
+        if image.sum() <= 0:
+            raise ValueError(f"No counts in the wavelength slice {lo}-{hi} AA of {filepath}.")
+        spot = beam_spot_pixels(image, detector, positions, beam_window, label=f"direct beam of {filepath}, {lo:g}-{hi:g} AA")
+        lam = _effective_wavelength(cells, np.broadcast_to(wavelengths, cells.shape), spot['inside'])
+        landing = instrument.direct_beam_landing_point_nexus(lam)
+        results.append({'slice': [float(lo), float(hi)], 'offset': landing[:2] - spot['centre'], 'centroid': spot['centre'],
+                        'landing': landing[:2], 'wavelength': lam, 'counts': float(image[spot['inside']].sum()),
+                        'half': spot['half'], 'width': spot['width']})
+        r = results[-1]
+        logger.info(f"{lo:5.2f}-{hi:5.2f} AA: centroid ({r['centroid'][0] * 1e3:8.3f}, {r['centroid'][1] * 1e3:8.3f}) mm, "
+                    f"sqrt(<lambda^2>) {lam:.3f} AA, landing point ({r['landing'][0] * 1e3:7.3f}, {r['landing'][1] * 1e3:7.3f}) mm, "
+                    f"{r['counts']:.0f} counts in +-{spot['half'][0] * 1e3:.1f} x +-{spot['half'][1] * 1e3:.1f} mm -> offset "
+                    f"({r['offset'][0] * 1e3:8.3f}, {r['offset'][1] * 1e3:8.3f}) mm")
+    offsets = np.array([r['offset'] for r in results])
+    if len(results) > 1:
+        logger.info(f"Spread of the offsets of the {len(results)} slices (RMS) [mm]: x {offsets[:, 0].std() * 1e3:.3f}, "
+                    f"y {offsets[:, 1].std() * 1e3:.3f}")
+    return {'offset': offsets.mean(axis=0), 'slices': results, 'instrument': instrument, 'counts': counts,
+            'wavelengths': wavelengths, 'tof_edges': tof_edges, 'duration': data.get('duration')}
+
+
+def simulate_direct_beam_pixels(mcpl_path, offset, beam_angle=None, sample_orientation=1, instrument_name='csns_vsans',
+                                seed=0, detector_efficiency=False, particles=None):
+    """
+    simulate_direct_beam for any detector, with the TOF wavelength of every detected neutron: the rate per pixel
+    (n_pixels,), the pixel and wavelength h t / (m (L1 + L2_pixel)) of each detected neutron (t = time at the sample +
+    flight time to the pixel, as the measured TOF), their weights, the MCPL info and the instrument.
+    """
+    from .input_output import get_particles
+    from .preconditioning import transform_to_bornagain_coordinate_system, calculate_beam_angle
+    from .tof_slices import pixel_path_lengths
+    instrument = _instrument(instrument_name, offset, beam_angle, None, sample_orientation,
+                             detector_efficiency=detector_efficiency)
+    if particles is None:
+        particles, _, _ = get_particles(mcpl_path, 1.0, [float('-inf'), float('inf')], 0.0, use_polarization=False)
+    p, _, _, _, vx, vy, vz, lam = particles.T[:8]
+    info = {'mcpl_beam_angle': calculate_beam_angle(vx, vy, vz, p, sample_orientation),
+            'mcpl_mean_wavelength': float(np.average(lam, weights=p)), 'mcpl_total_rate': float(p.sum())}
+    particles_ba, _ = transform_to_bornagain_coordinate_system(particles, 0.0, sample_orientation, instrument.beam_angle)
+    weight, x, y, z, vx, vy, vz, _, t = particles_ba.T[:9]
+    rng = np.random.RandomState(seed)
+    pixel, valid, flight = instrument.calculate_pixel_hit(x, y, z, t, vx, vy, vz, rng)
+    detected = weight[valid]
+    if instrument.detector.efficiency is not None:
+        detected = detected * instrument.detector.efficiency(pixel[valid], lam[valid])
+    _, path_lengths = pixel_path_lengths(instrument, instrument.nominal_source_sample_distance)
+    tof = t[valid] + np.asarray(flight)[valid]
+    wavelength = instrument.tof_to_wavelength(tof, path_lengths[pixel[valid]])
+    rates = np.bincount(pixel[valid], weights=detected, minlength=instrument.detector.n_pixels)
+    return {'rates': rates, 'pixel': pixel[valid], 'wavelength': wavelength, 'weight': detected, 'info': info,
+            'instrument': instrument, 'particles': particles}
+
+
+MATCH_TOLERANCE = 1e-5      # [m] residual at which the iteration of the simulation-matched offset stops
+MATCH_ITERATIONS = 8
+
+
+def compare_pixels_with_simulated_direct_beam(found, mcpl_path, offset, beam_angle=None, sample_orientation=1,
+                                              instrument_name='csns_vsans', experiment_time=None,
+                                              detector_efficiency=False, figure=None, savename='beam_centre_check'):
+    """
+    compare_with_simulated_direct_beam for the per-pixel path: per wavelength slice of `found` (find_centre_offset_pixels)
+    the centroid residual simulated - measured (same window), the offset that makes the simulation match
+    (offset + residual: free of the bias of a spot cut by a bank gap or edge, which the simulation has as well), and the
+    intensity factor (measured counts / experiment_time / simulated rate) with experiment_time.
+    """
+    positions_measured = _projected_positions(found['instrument'])   # offset 0: relative to the detector centre, as the measured centroids
+    current, particles = np.asarray(offset, dtype=float), None
+    logger.info("\n--- Direct-beam simulation cross-check (per wavelength slice) ---")
+    for iteration in range(MATCH_ITERATIONS):
+        sim = simulate_direct_beam_pixels(mcpl_path, current, beam_angle, sample_orientation, instrument_name,
+                                          detector_efficiency=detector_efficiency, particles=particles)
+        particles, instrument = sim['particles'], sim['instrument']
+        entries = []
+        for r in found['slices']:
+            lo, hi = r['slice']
+            keep = (sim['wavelength'] >= lo) & (sim['wavelength'] < hi)
+            image = np.bincount(sim['pixel'][keep], weights=sim['weight'][keep], minlength=instrument.detector.n_pixels)
+            if image.sum() <= 0:
+                raise ValueError(f"The simulated direct beam has no neutrons in the slice {lo}-{hi} AA.")
+            spot = beam_spot_pixels(image, instrument.detector, positions_measured, r['half'], warn=False)
+            residual = spot['centre'] - r['centroid']     # both relative to the detector centre
+            entry = {'slice': r['slice'], 'residual': residual, 'simulated_at': current.copy(),
+                     'simulation_matched_offset': current + residual, 'width_measured': r['width'], 'width_simulated': spot['width']}
+            if experiment_time:
+                cells = _slice_counts(found['counts'], found['wavelengths'], (lo, hi))
+                entry['intensity_factor'] = float(cells.sum() / experiment_time / image.sum())
+            entries.append(entry)
+        mean_residual = np.mean([e['residual'] for e in entries], axis=0)
+        if iteration == 0:
+            first = entries
+        if np.all(np.abs(mean_residual) < MATCH_TOLERANCE):
+            break
+        current = current + mean_residual   # the simulated spot is a step function of the offset for a beam narrower
+                                            # than a pixel: simulate again at the matched offset until it settles
+    else:
+        logger.warning(f"WARNING: the simulation-matched offset did not settle within {MATCH_ITERATIONS} simulations "
+                       f"(last residual {mean_residual[0] * 1e3:+.3f}, {mean_residual[1] * 1e3:+.3f} mm).")
+    results = {'info': sim['info'], 'slices': entries, 'iterations': iteration + 1}
+    for e0, e in zip(first, entries):
+        lo, hi = e['slice']
+        logger.info(f"{lo:5.2f}-{hi:5.2f} AA: residual simulated - measured at the found offset ({e0['residual'][0] * 1e3:+.3f}, "
+                    f"{e0['residual'][1] * 1e3:+.3f}) mm; RMS width measured / simulated x {e['width_measured'][0] * 1e3:.2f} / "
+                    f"{e['width_simulated'][0] * 1e3:.2f}, y {e['width_measured'][1] * 1e3:.2f} / {e['width_simulated'][1] * 1e3:.2f} mm; "
+                    f"simulation-matched offset [{e['simulation_matched_offset'][0]:.6f}, {e['simulation_matched_offset'][1]:.6f}]"
+                    + (f"; intensity factor {e['intensity_factor']:.4f}" if experiment_time else ""))
+    matched = np.array([e['simulation_matched_offset'] for e in entries])
+    results['simulation_matched_offset'] = matched.mean(axis=0)
+    logger.info(f"Simulation-matched offset (mean of the slices, {iteration + 1} simulation(s)) [m]: "
+                f"[{matched[:, 0].mean():.6f}, {matched[:, 1].mean():.6f}]"
+                + (f" (spread {matched[:, 0].std() * 1e3:.3f}, {matched[:, 1].std() * 1e3:.3f} mm)" if len(matched) > 1 else ""))
+    logger.info(f"Beam angle: used {instrument.beam_angle:.4f} deg, MCPL estimate {sim['info']['mcpl_beam_angle']:.4f} deg")
+    if figure:
+        _direct_beam_pixels_figure(found, positions_measured, sim, current, figure, savename)
+    return results
+
+
+def _direct_beam_pixels_figure(found, positions, sim, offset, figure, savename):
+    """Measured and simulated direct beam (whole first slice) around the spot: pixel centres coloured by counts."""
+    import matplotlib
+    if figure != 'show':
+        matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+    from matplotlib.patches import Rectangle
+    r = found['slices'][0]
+    lo, hi = r['slice']
+    measured = _slice_counts(found['counts'], found['wavelengths'], (lo, hi)).sum(axis=1)
+    keep = (sim['wavelength'] >= lo) & (sim['wavelength'] < hi)
+    simulated = np.bincount(sim['pixel'][keep], weights=sim['weight'][keep], minlength=len(measured))
+    simulated = simulated * measured.sum() / max(simulated.sum(), 1e-300)
+    reach = 2.5 * np.max(r['half'])
+    near = np.all(np.abs(positions - r['centroid']) < reach, axis=1)
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.5))
+    vmax = max(measured[near].max(), simulated[near].max())
+    for ax, image, title in ((axes[0], measured, 'Measured direct beam'), (axes[1], simulated, 'Simulated (scaled to the measured total)')):
+        p = (positions[near] + np.asarray(offset)) * 1e3
+        sc = ax.scatter(p[:, 0], p[:, 1], c=np.maximum(image[near], 0.5), s=12, marker='s', cmap='jet',
+                        norm=LogNorm(vmin=1, vmax=vmax))
+        c = (r['centroid'] + np.asarray(offset)) * 1e3
+        ax.plot(*c, 'x', color='k', ms=12, mew=2.5, label='measured centroid')
+        ax.add_patch(Rectangle((c[0] - r['half'][0] * 1e3, c[1] - r['half'][1] * 1e3), 2e3 * r['half'][0], 2e3 * r['half'][1],
+                               fill=False, ec='k', ls='--', lw=1.2, label='centroid window'))
+        ax.set_title(f"{title}, {lo:g}-{hi:g} AA", fontsize=10)
+        ax.set_xlabel('x (NeXus, from the beam axis) [mm]')
+        ax.set_ylabel('y (NeXus, from the beam axis) [mm]')
+        ax.set_aspect('equal')
+        ax.legend(fontsize=8)
+        fig.colorbar(sc, ax=ax)
+    plt.tight_layout()
+    if figure == 'show':
+        plt.show()
+    else:
+        path = f"{savename}.{figure}"
+        plt.savefig(path, dpi=120)
+        logger.info(f"Created {path}")
+    plt.close(fig)
 
 
 def simulate_direct_beam(mcpl_path, offset, beam_angle=None, wavelength=6.0, sample_orientation=1, instrument_name='d22', seed=0,
@@ -562,6 +861,15 @@ def create_argparser():
     parser.add_argument('--nxs_data_path', type=str, default=None, help='Explicit HDF5 path to the detector data inside the NeXus file, e.g. "entry0/data1/MultiDetector1_data". Overrides the default paths that are otherwise tried automatically.')
     parser.add_argument('--beam_window', type=float, nargs=2, metavar=('HALF_X', 'HALF_Y'), default=None, help=f"Half-sizes [m] of the rectangular window (along the detector x and y axes) in which the direct-beam centroid is computed. Default: {BEAM_WINDOW_WIDTHS:g} RMS widths of the beam on each axis, determined from the image (printed with the option that reproduces it).")
     parser.add_argument('--specular_window', type=float, nargs=2, metavar=('HALF_ALONG', 'HALF_ACROSS'), default=None, help=f"Half-sizes [m] of the rectangular window (along and across the sample normal) in which the specular centroid is computed (with --sample_nxs). Default: the direct-beam window size across the normal and {SPECULAR_ALONG_FACTOR:g} times it along the normal (printed with the option that reproduces it).")
+    parser.add_argument('--nxs_format', type=str, default='auto', choices=['auto', 'image', 'isis_sans2d', 'csns'],
+                        help="Format of the file: image (a 2D detector image of a single panel, e.g. D22), or a time-of-flight "
+                             "file read by its pixel numbers: csns (CSNS VSANS histograms) or isis_sans2d (raw SANS2D). "
+                             "auto (default) recognises the TOF files. TOF files and detectors of banks (e.g. the two CSNS D3 "
+                             "banks) use the per-pixel method: the centroid of the pixel centres in the lab frame, per "
+                             "wavelength slice (--wavelength_slice), with the gravity drop at the slice's sqrt(<lambda^2>).")
+    parser.add_argument('--wavelength_slice', action='append', nargs=2, type=float, metavar=('MIN', 'MAX'), default=None,
+                        help="TOF files: wavelength slice [AA] of the counts used (repeatable; one offset per slice, the result is "
+                             "their mean and the spread a consistency check). Default: one slice over all TOF bins.")
     parser.add_argument('--verbose', action='store_true', help="Show the debug messages (the direct-beam centroid and the predicted landing point).")
     check = parser.add_argument_group('Cross-checks (optional)')
     check.add_argument('--mcpl', type=str, default=None, help="McStas MCPL file of the direct-beam configuration: ray-trace it with the found offset and compare the simulated with the measured direct beam (centroid residual, widths, beam angle, wavelength, intensity factor).")
@@ -595,6 +903,27 @@ def main():
         parser.error("--beam_declination was renamed to --beam_angle, with the OPPOSITE sign "
                      f"(positive = beam rising towards the sample normal): use --beam_angle {-args.beam_declination}")
 
+    from .nexus_reader import TOF_NXS_FORMATS, get_nxs_format
+    from .instrument_defaults import resolve_instrument_parameters
+    try:
+        nxs_format = get_nxs_format(args.filepath, args.nxs_format)
+        params = resolve_instrument_parameters(args.instrument)
+        banks = 'banks' in params['detector'] or 'nexus_geometry' in params['detector']
+        if nxs_format in TOF_NXS_FORMATS or banks:
+            if nxs_format not in TOF_NXS_FORMATS:
+                parser.error(f"the detector of '{args.instrument}' has banks: the direct beam must be a TOF file read by its pixel "
+                             f"numbers ({', '.join(TOF_NXS_FORMATS)}), not a 2D image.")
+            if args.sample_nxs or args.profile_resolutions:
+                parser.error("--sample_nxs and --profile_resolutions work with a 2D image of a single panel only.")
+            _main_pixels(args)
+            return
+        if args.wavelength_slice:
+            parser.error("--wavelength_slice is for TOF files (--nxs_format csns or isis_sans2d).")
+    except SystemExit:
+        raise
+    except Exception as e:
+        logger.error(f"Error: {e}")
+        sys.exit(1)
     try:
         offset = find_required_centre_offset(
             args.filepath,
@@ -606,15 +935,7 @@ def main():
             beam_window=args.beam_window
         )
         logger.info(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
-        from .instrument_defaults import resolve_instrument_parameters
-        geometry_params = resolve_instrument_parameters(args.instrument)
-        if args.beam_angle is not None:
-            geometry_params['beam_angle'] = args.beam_angle
-        geometry = {'instrument': args.instrument, 'beam_angle_deg': float(geometry_params.get('beam_angle', 0.0) or 0.0),
-                    'sample_orientation': args.sample_orientation,
-                    'sample_detector_distance_m': geometry_params['sample_detector_distance'],
-                    'detector_size_m': list(geometry_params['detector']['size']),
-                    'detector_pixels': list(geometry_params['detector']['pixels'])}
+        geometry = _geometry_record(args.instrument, args.beam_angle, args.sample_orientation)
         result = {'detector_centre_offset': [float(offset[0]), float(offset[1])], 'unit': 'm', 'geometry': geometry,
                   'direct_beam_file': os.path.abspath(args.filepath), 'wavelength_angstrom': args.wavelength,
                   'beam_window_m': args.beam_window,
@@ -638,6 +959,54 @@ def main():
                 if abs(alpha_measured - args.alpha) > max(0.05 * abs(args.alpha), 0.01):
                     logger.warning("WARNING: the measured incident angle differs from --alpha by more than 5% (or 0.01 deg): check the "
                                    "incident angle, the sample orientation, and the sample alignment.")
+        if args.json:
+            with open(args.json, 'w') as f:
+                json.dump(result, f, indent=2)
+            logger.info(f"Created {args.json} (use it as --instrument_detector_centre_offset {args.json})")
+    except Exception as e:
+        logger.error(f"Error: {e}")
+        sys.exit(1)
+
+
+def _geometry_record(instrument_name, beam_angle, sample_orientation):
+    """The geometry stored in the JSON output (compared by cli_common.detector_centre_json_warnings with a run's)."""
+    from .instrument_defaults import resolve_instrument_parameters
+    params = resolve_instrument_parameters(instrument_name)
+    if beam_angle is not None:
+        params['beam_angle'] = beam_angle
+    return {'instrument': instrument_name, 'beam_angle_deg': float(params.get('beam_angle', 0.0) or 0.0),
+            'sample_orientation': sample_orientation, 'sample_detector_distance_m': params['sample_detector_distance'],
+            'detector_size_m': list(params['detector'].get('size', [])),
+            'detector_pixels': list(params['detector'].get('pixels', []))}
+
+
+def _main_pixels(args):
+    """mg_beam_centre_correction for TOF files and detectors of banks (the per-pixel path)."""
+    try:
+        found = find_centre_offset_pixels(args.filepath, beam_angle=args.beam_angle, sample_orientation=args.sample_orientation,
+                                          instrument_name=args.instrument, nxs_format=args.nxs_format,
+                                          wavelength_slices=args.wavelength_slice, beam_window=args.beam_window)
+        offset = found['offset']
+        logger.info(f"Calculated centre_offset [m]:  [{offset[0]:.6f}, {offset[1]:.6f}]")
+        result = {'detector_centre_offset': [float(offset[0]), float(offset[1])], 'unit': 'm',
+                  'geometry': _geometry_record(args.instrument, args.beam_angle, args.sample_orientation),
+                  'direct_beam_file': os.path.abspath(args.filepath),
+                  'wavelength_slices': [{'slice': r['slice'], 'offset_m': [float(v) for v in r['offset']],
+                                         'sqrt_mean_lambda2_angstrom': r['wavelength']} for r in found['slices']],
+                  'beam_window_m': args.beam_window, 'command': ' '.join(sys.argv),
+                  'timestamp': datetime.datetime.now().isoformat()}
+        if args.mcpl:
+            experiment_time = args.experiment_time
+            check = compare_pixels_with_simulated_direct_beam(found, args.mcpl, offset, beam_angle=args.beam_angle,
+                                                              sample_orientation=args.sample_orientation,
+                                                              instrument_name=args.instrument, experiment_time=experiment_time,
+                                                              detector_efficiency=args.detector_efficiency, figure=args.figure,
+                                                              savename=args.savename)
+            matched = check['simulation_matched_offset']
+            result['simulation_matched_offset'] = [float(matched[0]), float(matched[1])]
+            if experiment_time:
+                from .nexus_reader import warn_if_duration_mismatch
+                warn_if_duration_mismatch([args.filepath], experiment_time, label=args.filepath)
         if args.json:
             with open(args.json, 'w') as f:
                 json.dump(result, f, indent=2)

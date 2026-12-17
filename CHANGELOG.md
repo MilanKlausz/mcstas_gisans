@@ -13,6 +13,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
 *Removed*).
 
 ### Added
+- `mg_beam_centre_correction` for detectors of banks and time-of-flight files (CSNS VSANS, raw ISIS SANS2D;
+  `--nxs_format`, `--wavelength_slice MIN MAX` repeatable): the windowed centroid on the pixel centres in the lab
+  frame, the landing point at the spot's sqrt(<lambda^2>) per wavelength slice; `--mcpl` simulates the direct beam per
+  pixel with the TOF wavelength of each neutron and iterates the simulation-matched offset (free of the bias of coarse
+  pixels and bank gaps), with the intensity factor per slice. The 2D-image path of single panels is unchanged.
 - He-3 tube detector efficiency (`detector_efficiency.py`, off by default): `mg_run --detector_efficiency` (and
   `mg_beam_centre_correction --detector_efficiency` for the intensity factor) weights every detected neutron with the
   efficiency of its pixel at its wavelength, from the detector key `he3_efficiency` (`pressure_bar`, `tube_radius`,

@@ -262,3 +262,129 @@ def test_json_output_is_accepted_as_the_detector_centre_offset(tmp_path, capsys)
             parse_args(create_argparser())
     finally:
         sys.argv = argv
+
+
+# ---- per-pixel path: detectors of banks (CSNS VSANS D3) and TOF files ---------------------------------------------
+
+D3_TOF_EDGES_US = 16733 + 400 * np.arange(201)          # 80 ms frame (CSNS frame skipping), coarser bins than the files
+
+
+def test_pixel_path_equals_the_image_path_on_a_single_panel():
+    """The per-pixel spot finder on the pixel centres of a single panel gives exactly the image path's result."""
+    from mcstas_gisans.beam_centre_correction import _instrument, _projected_positions, beam_spot, beam_spot_pixels
+    with h5py.File(DIRECT_BEAM_FILE, 'r') as f:
+        image = f['entry0/D22/Detector 1/data1'][:, :, 0].astype(float)
+    instrument = _instrument('d22', [0.0, 0.0], None, 6.0, 1)
+    positions = _projected_positions(instrument)
+    for window in (None, WINDOW):
+        a = beam_spot(image, instrument.detector, window)
+        b = beam_spot_pixels(image.reshape(-1), instrument.detector, positions, window)
+        np.testing.assert_allclose(b['centre'], a['centre'], atol=1e-12)
+        np.testing.assert_allclose(b['half'], a['half'], rtol=1e-12)
+
+
+def _d3_direct_beam(path, offset, spot_x=0.0, sigma=(0.004, 0.005), total=2e6, seed=3):
+    """A CSNS file with a Gaussian direct beam on the D3 banks of a detector at `offset`: at every wavelength the beam
+    lands at the landing point of the unscattered beam (gravity drop ~ lambda^2), shifted by spot_x along x."""
+    from test_csns_tof import write_csns
+    from mcstas_gisans.beam_centre_correction import _instrument, _projected_positions
+    from mcstas_gisans.tof_slices import tof_bin_wavelengths
+    instrument = _instrument('csns_vsans', list(offset), None, None, 2)
+    positions = _projected_positions(instrument)        # lab positions of the pixels (the detector at `offset`)
+    lam = tof_bin_wavelengths(instrument, D3_TOF_EDGES_US * 1e-6, instrument.nominal_source_sample_distance)
+    landing_x = instrument.direct_beam_landing_point_nexus(None)[0]
+    drop = np.vectorize(lambda l: instrument.direct_beam_landing_point_nexus(l)[1])(lam)   # per (pixel, TOF bin)
+    spectrum = np.exp(-0.5 * ((lam - 5.0) / 2.0) ** 2) * ((lam > 2.2) & (lam < 11.2))
+    profile = np.exp(-0.5 * (((positions[:, 0:1] - landing_x - spot_x) / sigma[0]) ** 2
+                             + ((positions[:, 1:2] - drop) / sigma[1]) ** 2))
+    expected = spectrum * profile
+    counts = np.random.default_rng(seed).poisson(expected * total / expected.sum())
+    n = 64 * 250
+    write_csns(path, {'module31': counts[:n], 'module32': counts[n:]}, D3_TOF_EDGES_US)
+    return counts
+
+
+def test_beam_centre_on_the_two_d3_banks_from_a_csns_file(tmp_path):
+    """mg_beam_centre_correction on a CSNS direct beam (two D3 banks, TOF): the offset the file was made with, in
+    every wavelength slice (the gravity drop differs by 5 mm between 2.2 and 11 AA)."""
+    from mcstas_gisans.beam_centre_correction import find_centre_offset_pixels
+    truth = np.array([-0.0216, 0.0067])
+    path = str(tmp_path / 'direct.nxs')
+    _d3_direct_beam(path, truth)
+    found = find_centre_offset_pixels(path, sample_orientation=2, instrument_name='csns_vsans',
+                                      wavelength_slices=[(2.2, 4.0), (4.0, 6.0), (6.0, 11.2)])
+    # the centroid of a beam of sigma 4 mm sampled by 8.5 mm tubes (with module gaps) is biased by a few % of the
+    # tube pitch along x (0.3 mm here); along the tubes (4 mm pixels) it is exact. --mcpl removes the x bias.
+    for r in found['slices']:
+        assert abs(r['offset'][0] - truth[0]) < 5e-4 and abs(r['offset'][1] - truth[1]) < 1e-4
+    offsets = np.array([r['offset'] for r in found['slices']])
+    assert np.all(offsets.std(axis=0) < 3e-5)                        # the slices agree: the gravity drop is right
+    whole = find_centre_offset_pixels(path, sample_orientation=2, instrument_name='csns_vsans')
+    np.testing.assert_allclose(whole['offset'], found['offset'], atol=5e-5)   # one slice over the band: sqrt(<lambda^2>)
+    drops = [r['landing'][1] for r in found['slices']]
+    assert drops[0] > drops[1] > drops[2]
+
+
+def test_a_spot_on_the_d3_bank_gap_is_reported(tmp_path, capsys):
+    from mcstas_gisans.beam_centre_correction import find_centre_offset_pixels
+    offset = np.array([0.0, 0.002])                                   # the bank gap on the beam axis
+    path = str(tmp_path / 'gap.nxs')
+    _d3_direct_beam(path, offset)
+    find_centre_offset_pixels(path, sample_orientation=2, instrument_name='csns_vsans')
+    assert "gap between banks" in capsys.readouterr().out
+
+
+def test_cli_with_a_csns_direct_beam_writes_a_json_accepted_by_mg_run(tmp_path, capsys):
+    import json
+    import sys
+    from mcstas_gisans import beam_centre_correction
+    from mcstas_gisans.run_cli import create_argparser, parse_args
+    truth = np.array([-0.0216, 0.0067])
+    path, out = str(tmp_path / 'direct.nxs'), str(tmp_path / 'centre.json')
+    _d3_direct_beam(path, truth)
+    argv = sys.argv
+    try:
+        sys.argv = ['mg_beam_centre_correction', path, '--instrument', 'csns_vsans', '--sample_orientation', '2',
+                    '--wavelength_slice', '3', '5', '--wavelength_slice', '5', '8', '--json', out]
+        beam_centre_correction.main()
+        content = json.load(open(out))
+        found = content['detector_centre_offset']
+        assert abs(found[0] - truth[0]) < 5e-4 and abs(found[1] - truth[1]) < 1e-4
+        assert [s['slice'] for s in content['wavelength_slices']] == [[3.0, 5.0], [5.0, 8.0]]
+        capsys.readouterr()
+        sys.argv = ['mg_run', 'x.mcpl', '-i', 'csns_vsans', '--no_t0_correction', '--no_mcpl_filtering', '--sample_orientation', '2', '--instrument_detector_centre_offset', out]
+        args = parse_args(create_argparser())
+        assert args.instrument_detector_centre_offset == content['detector_centre_offset']
+        assert 'another geometry' not in capsys.readouterr().out
+        sys.argv = ['mg_beam_centre_correction', path, '--instrument', 'csns_vsans', '--sample_nxs', path]
+        with pytest.raises(SystemExit):
+            beam_centre_correction.main()
+    finally:
+        sys.argv = argv
+
+
+def test_simulation_cross_check_on_the_d3_banks(tmp_path):
+    """--mcpl on the per-pixel path: a 'measurement' made from the McStas beam at a known offset gives that offset as
+    the simulation-matched offset, and the intensity factor 1 at the matching time."""
+    from test_csns_tof import write_csns
+    from mcstas_gisans.beam_centre_correction import (compare_pixels_with_simulated_direct_beam, find_centre_offset_pixels,
+                                                      simulate_direct_beam_pixels)
+    from mcstas_gisans.particle_calculations import V2L
+    from mcstas_gisans.tof_slices import pixel_path_lengths
+    mcpl = "tests/data/d22_1e8/test_events.mcpl.gz"
+    truth = np.array([-0.0180, 0.0040])
+    sim = simulate_direct_beam_pixels(mcpl, truth, sample_orientation=2, instrument_name='csns_vsans')
+    _, paths = pixel_path_lengths(sim['instrument'], sim['instrument'].nominal_source_sample_distance)
+    tof_us = sim['wavelength'] * paths[sim['pixel']] / V2L * 1e6
+    edges = np.arange(np.floor(tof_us.min()) - 100, tof_us.max() + 200, 100.0)
+    time = 1e3 / sim['rates'].sum() * 1e3                               # ~1e6 counts
+    counts = np.zeros((64 * 250 * 2, len(edges) - 1))
+    np.add.at(counts, (sim['pixel'], np.searchsorted(edges, tof_us) - 1), sim['weight'] * time)
+    counts = np.round(counts).astype(np.int64)
+    path = str(tmp_path / 'direct.nxs')
+    write_csns(path, {'module31': counts[:16000], 'module32': counts[16000:]}, edges)
+    found = find_centre_offset_pixels(path, sample_orientation=2, instrument_name='csns_vsans')
+    check = compare_pixels_with_simulated_direct_beam(found, mcpl, found['offset'], sample_orientation=2,
+                                                      instrument_name='csns_vsans', experiment_time=time)
+    np.testing.assert_allclose(check['simulation_matched_offset'], truth, atol=2e-5)
+    assert check['slices'][0]['intensity_factor'] == pytest.approx(1.0, rel=0.02)

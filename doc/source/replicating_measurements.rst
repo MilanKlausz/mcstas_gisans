@@ -95,6 +95,34 @@ the option that sets it, ``--beam_window HALF_X HALF_Y`` (m). A warning is
 printed if a window reaches the detector edge while counts lie there, i.e.
 if the spot is probably cut off.
 
+**Detectors of banks and time-of-flight files.** For a time-of-flight direct beam (a CSNS VSANS file, or a raw ISIS
+SANS2D file; recognised automatically, or ``--nxs_format csns`` / ``isis_sans2d``) and for every detector made of
+banks (e.g. the two D3 banks of ``csns_vsans``), the tool reads the counts by their pixel numbers and works on the
+pixel centres in the lab frame instead of an image grid: the same windowed centroid (the search starts at the
+maximum of the 3×3-median-filtered counts of each bank), and the landing point of the unscattered beam at the
+count-weighted :math:`\sqrt{\langle\lambda^2\rangle}` of the spot. The gravity drop is proportional to
+:math:`\lambda^2`, so this is exactly where the centroid of a spot made of all wavelengths of the slice lands. By
+default one slice over all TOF bins is used; ``--wavelength_slice MIN MAX`` (repeatable) gives one offset per slice,
+and the result is their mean (their spread is a consistency check of the gravity drop and the distances):
+
+.. code-block:: bash
+
+   mg_beam_centre_correction RUN0031106/detector.nxs --instrument csns_vsans --sample_orientation 2 \
+     --wavelength_slice 3 5 --wavelength_slice 5 8 --json centre.json
+
+With coarse pixels the centroid of the measurement alone is biased by a few per cent of the pixel pitch when the beam
+is not much wider than a pixel, and a spot that reaches a bank edge or the gap between banks (a warning is printed) is
+biased further. ``--mcpl`` removes both: the McStas direct beam is simulated per pixel with the TOF wavelength of each
+neutron, in the same slices and windows, and the offset is moved until the simulated spot falls where the measured
+one does (``simulation-matched offset``, iterated: for a beam narrower than a pixel the simulated centroid changes in
+steps). The simulated and the measured spot have the same pixels, gaps and edges, so their difference is free of
+these biases; it assumes that the McStas beam has the right direction. For time-of-flight data it also includes the
+droop of the incident beam: after a long collimation the neutrons reach the sample already falling, more at long
+wavelengths, which the landing point of the measurement alone does not know (CSNS VSANS, 12.75 m: the offsets of the
+slices then rise with the wavelength, about 2 mm between 3 and 8 Å in a simulated test, and their mean is 1.2 mm
+high; with ``--mcpl`` 0.07 mm). A spread of the slice offsets well above the statistical scatter is the sign. ``--sample_nxs`` and ``--profile_resolutions``
+need a 2D image of a single panel.
+
 **Cross-checks in the same command (recommended).** Given the MCPL file of the
 direct-beam McStas simulation (``--mcpl``), the tool ray-traces the McStas beam
 with the found offset — exactly like a ``mg_run`` direct-beam simulation, but

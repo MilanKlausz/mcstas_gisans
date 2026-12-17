@@ -59,7 +59,8 @@ Four forms, from the simplest. Use the first that can describe your detector.
 - ``resolution`` [m]: FWHM of the position resolution along :math:`x` and :math:`y` (Gaussian).
 
 This form, and only this one, supports the detector-image analyses (monochromatic fits and plots, and
-``mg_beam_centre_correction``). The per-pixel analyses (event output, TOF wavelength slices) work with every form.
+``mg_beam_centre_correction`` of a 2D image). The per-pixel analyses (event output, TOF wavelength slices, and
+``mg_beam_centre_correction`` of a TOF file) work with every form.
 
 2. Several panels (banks)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
