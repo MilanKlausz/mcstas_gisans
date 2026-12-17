@@ -39,7 +39,9 @@ the BornAgain versions it is tested with, see :doc:`custom_sample`):
   particles inside a lower layer without average materials, which BornAgain 24 computed in the Born
   approximation). The masks of the skipped outgoing directions use its new detector bitmap masks.
 
-The requirement of the package is ``bornagain>=21.0,<26`` (``requirements.txt``, ``pyproject.toml``).
+The requirement of the package is ``bornagain>=21.0,<25.1`` (``requirements.txt``, ``pyproject.toml``).
+BornAgain 25.1 (released 10 December 2026) is excluded until it is checked: it changes the results of the built-in
+models by up to 0.6 %.
 
 PyPI provides pre-built BornAgain 23.0 wheels for **Linux** (x86_64, glibc >= 2.31; 24.1: glibc >= 2.35) and Windows (x86_64), so on Linux the default ``conda.yml`` works as it is. To use another version (e.g. 24.1), edit the ``- bornagain==23.0`` line in ``conda.yml`` before creating the environment (pin a different PyPI release, or point it at a local wheel file you built yourself). On **macOS**, PyPI only has wheels of BornAgain 21.x (with the limitations above), so BornAgain 23.0 (or newer) has to be built from source to produce a local wheel (which on macOS has to be made self-contained, or it breaks when the build directory is moved), and the ``- bornagain==23.0`` line replaced with the path of that wheel. See `INSTALL.md <https://github.com/MilanKlausz/mcstas_gisans/blob/master/INSTALL.md>`__ in the repository root for the full macOS build walkthrough (on Apple silicon scripted: ``tools/bornagain_macos/build_arm64.sh`` builds the wheel, ``fix_wheel_arm64.py`` makes it self-contained), and for a ``pip``/``requirements.txt``-based alternative to Conda. Where BornAgain cannot be installed (e.g. a Linux system with an older glibc), it can be run in a container: definition files are in ``resources/apptainer`` (their use on a cluster is described in :doc:`clusters`).
 

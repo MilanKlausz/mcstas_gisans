@@ -1,4 +1,4 @@
-bornagain>=21.0,<26
+bornagain>=21.0,<25.1
 numpy>=1.0
 mcpl
 matplotlib
