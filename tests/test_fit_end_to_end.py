@@ -11,6 +11,8 @@ import sys
 
 import pytest
 
+from package_env import package_env
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIT = [sys.executable, '-m', 'mcstas_gisans.fit', 'tests/data/d22_1e8/test_events.mcpl.gz',
        '--instrument', 'd22', '--intensity_factor', '0.2084', '--wavelength_selected', '6.0',
@@ -25,7 +27,7 @@ FIT = [sys.executable, '-m', 'mcstas_gisans.fit', 'tests/data/d22_1e8/test_event
 
 
 def _fit(output_dir, max_evals):
-    env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, 'src') + os.pathsep + os.environ.get('PYTHONPATH', ''))
+    env = package_env()  # the same mcstas_gisans as this process
     result = subprocess.run(FIT + ['--max_evals', str(max_evals), '--output_dir', str(output_dir)], cwd=ROOT, env=env,
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]
@@ -68,7 +70,6 @@ def test_finished_fit_saves_its_best_point_for_compare_fits(tmp_path):
     assert os.path.exists(tmp_path / 'fit' / 'best_fit.h5')
     state = json.load(open(tmp_path / 'fit' / 'fit_state.json'))
     assert state['result']['best_fit_files'] == ['best_fit.h5']
-    sys.path.insert(0, os.path.join(ROOT, 'src'))
     cwd = os.getcwd()
     try:
         os.chdir(ROOT)
