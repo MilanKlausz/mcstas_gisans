@@ -133,7 +133,8 @@ def test_a_chunk_error_on_a_worker_is_raised(tmp_path, localhost):
     from mcstas_gisans.run import process_particles_parallelly
     particles, params = _particles_and_params(60)
     address = str(tmp_path / 'address.json')
-    patch = ("import multiprocessing; multiprocessing.set_start_method('fork', force=True)\n"  # the patch reaches the pool
+    # a forked pool (instead of pool_context()) inherits the patch
+    patch = ("import multiprocessing, mcstas_gisans.cluster as c; c.pool_context = lambda: multiprocessing.get_context('fork')\n"
              "import mcstas_gisans.run as r\n"
              "def process_particles(*a, **k):\n"
              "    raise ValueError('broken chunk')\n"

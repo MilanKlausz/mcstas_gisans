@@ -252,8 +252,9 @@ def _run_with_a_failing_worker(tmpdir, failure):
     args = ["tests/data/d22_1e8/test_events.mcpl.gz", "-i", "d22", "--wavelength_selected", "6.0",
             "--outgoing_directions", "5", "--savename", os.path.join(tmpdir, "fail"),
             "--parallel_processes", "3", "--seed", "1"]
-    code = ("import os, signal, sys, multiprocessing; multiprocessing.set_start_method('fork', force=True)\n"
+    code = ("import os, signal, sys, multiprocessing\n"
             "import mcstas_gisans.run as run\n"
+            "run.pool_context = lambda: multiprocessing.get_context('fork')  # instead of pool_context()\n"
             "original = run.process_particles\n"
             "def process_particles(particles, params, start_index=0):\n"
             "    if start_index > 0 and start_index < 2 * len(particles):\n"

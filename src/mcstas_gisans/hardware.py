@@ -75,3 +75,14 @@ def default_process_count():
     """The default number of parallel processes (--parallel_processes, mg_cluster_worker --processes): one less than
     get_available_cores(), leaving one core to the main process."""
     return max(1, get_available_cores() - 1)
+
+
+def pool_context():
+    """The multiprocessing context of every process pool: 'forkserver' where the default is 'fork' (Linux before
+    Python 3.14), the default elsewhere ('spawn' on macOS, 'forkserver' on Linux from Python 3.14). A forked pool
+    process inherits every open socket of its parent: a cluster worker's pool kept the connection to the coordinator
+    open after the worker had died (the coordinator then waited for it forever), and the coordinator's own pool kept
+    the connections to the workers open."""
+    if multiprocessing.get_context().get_start_method() == 'fork' and 'forkserver' in multiprocessing.get_all_start_methods():
+        return multiprocessing.get_context('forkserver')
+    return multiprocessing.get_context()

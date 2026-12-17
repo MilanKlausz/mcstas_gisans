@@ -20,7 +20,7 @@ import numpy as np
 import bornagain as ba
 from bornagain import deg, angstrom
 
-from .hardware import get_available_cores, default_process_count
+from .hardware import get_available_cores, default_process_count, pool_context
 from .input_output import get_particles, save_simulation_results_as_scipp
 from .preconditioning import precondition
 from .tof_filtering import get_tof_filtering_limits
@@ -735,7 +735,8 @@ def process_batch_parallelly(particles: Any, params_list: List[Dict[str, Any]], 
         # A worker that raises passes its exception on (f.result()); a worker that is killed (e.g. by the
         # OOM killer) breaks the pool, which raises BrokenProcessPool. (multiprocessing.Pool replaces a
         # killed worker and waits forever for its lost task.)
-        executor = ProcessPoolExecutor(max_workers=min(process_number, len(tasks)), initializer=_set_worker_params,
+        executor = ProcessPoolExecutor(max_workers=min(process_number, len(tasks)), mp_context=pool_context(),
+                                       initializer=_set_worker_params,
                                        initargs=(params_list, logging.getLogger('mcstas_gisans').getEffectiveLevel()))
         futures = {executor.submit(_process_member_chunk_local, *task): i for i, task in enumerate(tasks)}
         try:

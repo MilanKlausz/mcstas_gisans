@@ -38,6 +38,7 @@ from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
 from multiprocessing.connection import AuthenticationError, Client, Listener
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from .hardware import pool_context
 from .logs import setup_logging, setup_worker_logging
 
 logger = logging.getLogger(__name__)
@@ -180,8 +181,8 @@ class Coordinator:
         self.nodes: List[_Node] = []
         if local_processes > 0:
             self.nodes.append(_Node(f"{host} (coordinator)", local_processes))
-        self._local_pool = (ProcessPoolExecutor(max_workers=local_processes, initializer=setup_worker_logging,
-                                                initargs=(logger.getEffectiveLevel() <= logging.DEBUG,))
+        self._local_pool = (ProcessPoolExecutor(max_workers=local_processes, mp_context=pool_context(),
+                                                initializer=setup_worker_logging, initargs=(logger.getEffectiveLevel() <= logging.DEBUG,))
                             if local_processes > 0 else None)
         self._lock = threading.Lock()
         self.chunks_per_process = 4
@@ -470,7 +471,7 @@ def run_worker(address_file: str, processes: int, wait_timeout: float = 600.0) -
     conn.send({'host': socket.gethostname(), 'processes': processes, 'version': code_version()})
     logger.info(f"mg_cluster_worker on {socket.gethostname()}: connected to {info['host']}:{info['port']} with {processes} "
                 f"processes")
-    pool = ProcessPoolExecutor(max_workers=processes, initializer=setup_worker_logging,
+    pool = ProcessPoolExecutor(max_workers=processes, mp_context=pool_context(), initializer=setup_worker_logging,
                                initargs=(logger.getEffectiveLevel() <= logging.DEBUG,))
     send_lock = threading.Lock()
     funcs: Dict[str, Callable] = {}

@@ -12,6 +12,7 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 45  # a hanging test fails the job (the suite takes about 13 min)
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

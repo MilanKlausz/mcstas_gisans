@@ -512,6 +512,11 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   different `depthsensitivitysample` sample is removed).
 
 ### Fixed
+- `--cluster_nodes` on Linux: when a worker node died, the coordinator could wait for it forever. Its pool processes
+  (started with `fork`) had inherited the connection to the coordinator and kept it open; the coordinator's own pool
+  kept the connections to the workers open in the same way. Every process pool (`mg_run`, `mg_fit`, cluster coordinator
+  and `mg_cluster_worker`) now starts its processes with `forkserver` where the default is `fork` (Linux before Python
+  3.14); macOS keeps `spawn`.
 - `mg_cluster_worker` stopped at once with `ConnectionRefusedError` when the address file was left by an earlier
   (killed) run; it now waits for the coordinator of the new run until `--wait_timeout`.
 - `fit_summary.csv` is replaced atomically after every evaluation (a fit killed while writing it could leave a
