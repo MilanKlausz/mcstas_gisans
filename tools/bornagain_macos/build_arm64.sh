@@ -1,9 +1,9 @@
 #!/bin/bash
 # Build a BornAgain wheel for Apple silicon (arm64) from source: libcerf, libheinz, libformfactor and BornAgain, with
 # the compilers and libraries of a conda-forge build environment (builder_env.yml). Make the wheel self-contained
-# afterwards with fix_wheel_arm64.py. Tested November-December 2026 (23.0, 24.1, 25.0.0; Python 3.11 and 3.12).
+# afterwards with fix_wheel_arm64.py. Tested November-December 2026 (23.0, 24.1, 25.0.0; Python 3.11 and 3.12; 25.1.0 with Python 3.12).
 #
-# Usage:  BA_BUILD_DIR=/path/to/build_folder bash build_arm64.sh ba23|ba24|ba25
+# Usage:  BA_BUILD_DIR=/path/to/build_folder bash build_arm64.sh ba23|ba24|ba25|ba251
 #   BA_BUILD_DIR    folder for the sources (repositories/, cloned if missing), the builds, the install prefix
 #                   (<version>/install_arm64[_pyXY]) and the wheels (wheels/plain/); default: the current folder.
 #                   Keep it outside the mcstas_gisans repository.
@@ -13,12 +13,13 @@
 #   BUILD_ENV       full path of that environment (default: <conda base>/envs/$BUILD_ENV_NAME).
 # libcerf is built from source because conda-forge has no osx-arm64 cerf package (checked November 2026).
 set -euo pipefail
-VER=${1:?ba23, ba24 or ba25}
+VER=${1:?ba23, ba24, ba25 or ba251}
 case $VER in
   ba23) BA_TAG=v23.0; HEINZ_TAG=v2.0.1; FF_TAG=v0.3.2; CERF_TAG=v3.2 ;;
   ba24) BA_TAG=v24.1; HEINZ_TAG=v4.1.0; FF_TAG=v0.4.0; CERF_TAG=v3.2 ;;
+  ba251) BA_TAG=v25.1.0; HEINZ_TAG=v4.1.0; FF_TAG=v0.5.1; CERF_TAG=v3.2 ;;
   ba25) BA_TAG=v25.0.0; HEINZ_TAG=v4.1.0; FF_TAG=v0.5.1; CERF_TAG=v3.2 ;;   # FindLibraries.cmake of v25.0.0 needs LibHeinz 4.1, formfactor 0.5.1
-  *) echo "unknown version $VER (ba23, ba24 or ba25)"; exit 1 ;;
+  *) echo "unknown version $VER (ba23, ba24, ba25 or ba251)"; exit 1 ;;
 esac
 ROOT="$(cd "${BA_BUILD_DIR:-$PWD}" && pwd)"
 REPOS="$ROOT/repositories"

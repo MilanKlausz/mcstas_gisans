@@ -7,7 +7,7 @@ Instead of Conda, `mcstas_gisans` can also be installed using `pip` as described
 
 > [!NOTE]
 > **BornAgain Versioning & `conda.yml`**
-> By default, **BornAgain 23.0** is written in the `conda.yml` file, the version `mcstas_gisans` is mainly developed and tested with. `mcstas_gisans` works with BornAgain 21 to 25, but the Python API of the sample models differs between BornAgain versions, so not every built-in sample model is available with every version (`src/mcstas_gisans/bornagain_samples/README.md`): all of them with BornAgain 22 and 23 (22.2 passes the test suite as well); `silica_100nm_air`, `silica_100nm_D2O`, `silica_air`, `hexagonal_spheres`, `lamellas_and_spheres` and `depthsensitivitysample` with BornAgain 21 (whose wheels need NumPy 1: replace `numpy>=1.0` by `numpy<2` in `conda.yml`); `silica_100nm_air` and the two liquid-surface models with BornAgain 24 (24.1). With BornAgain 24 these give the same results as with 23.0 with average materials (the default of `mcstas_gisans`, see `--use_avg_materials`), and `--specular specular_simulation` gives the same reflectivity; `--specular include_specular` puts a value differing by up to a few per cent into the specular bin, and without average materials (`--no_use_avg_materials`) particles inside a lower layer give a much lower intensity. BornAgain 25 (25.0.0) runs the same models as 24 with the same results above the sample horizon; it corrects the waves through the substrate (scattering below the horizon, and particles inside a lower layer without average materials). The requirement of the package is `bornagain>=21.0,<25.1` (`requirements.txt`, `pyproject.toml`). BornAgain 25.1 (released 10 December 2026) is excluded until it is checked: it changes the results of the built-in models by up to 0.6 %.
+> By default, **BornAgain 23.0** is written in the `conda.yml` file, the version `mcstas_gisans` is mainly developed and tested with. `mcstas_gisans` works with BornAgain 21 to 25, but the Python API of the sample models differs between BornAgain versions, so not every built-in sample model is available with every version (`src/mcstas_gisans/bornagain_samples/README.md`): all of them with BornAgain 22 and 23 (22.2 passes the test suite as well); `silica_100nm_air`, `silica_100nm_D2O`, `silica_air`, `hexagonal_spheres`, `lamellas_and_spheres` and `depthsensitivitysample` with BornAgain 21 (whose wheels need NumPy 1: replace `numpy>=1.0` by `numpy<2` in `conda.yml`); `silica_100nm_air` and the two liquid-surface models with BornAgain 24 (24.1). With BornAgain 24 these give the same results as with 23.0 with average materials (the default of `mcstas_gisans`, see `--use_avg_materials`), and `--specular specular_simulation` gives the same reflectivity; `--specular include_specular` puts a value differing by up to a few per cent into the specular bin, and without average materials (`--no_use_avg_materials`) particles inside a lower layer give a much lower intensity. BornAgain 25 (25.0.0) runs the same models as 24 with the same results above the sample horizon; it corrects the waves through the substrate (scattering below the horizon, and particles inside a lower layer without average materials). The requirement of the package is `bornagain>=21.0,<26` (`requirements.txt`, `pyproject.toml`). BornAgain 25.1 corrects the flat-panel geometry of its detector (BornAgain #1465): the directions at which the intensities are evaluated move by ~1e-6 rad (a small fraction of a direction bin), which changes the coarse reference tests by up to 0.6 % (the tests have references per version).
 >
 > **Warning (macOS Users):** PyPI provides pre-built BornAgain 23.0 wheels for Linux (x86_64, glibc >= 2.31; 24.1: glibc >= 2.35) and Windows (x86_64); for macOS only BornAgain 21.x is available there (with the limitations above). On macOS, BornAgain therefore has to be built from source into a local wheel, as described in [# Installing BornAgain on macOS (Build Guide)](#installing-bornagain-on-macos-build-guide), and the `- bornagain==23.0` line in `conda.yml` replaced with the path of that wheel (with `pip`, install the wheel before `requirements.txt`).
 
@@ -56,7 +56,7 @@ PyPI has no macOS wheels of BornAgain 23.0 or newer, so on macOS the default Bor
 ## Apple silicon: the scripted build (`tools/bornagain_macos`)
 
 The scripts in `tools/bornagain_macos` do steps 1-3 below on Apple silicon (arm64) Macs. They were used for the wheels of
-BornAgain 23.0, 24.1 and 25.0.0 for Python 3.11 and 3.12 (an M4 Pro Mac, November-December 2026; the wheels need macOS 14 or newer).
+BornAgain 23.0, 24.1 and 25.0.0 for Python 3.11 and 3.12 (25.1.0 for Python 3.12) (an M4 Pro Mac, November-December 2026; the wheels need macOS 14 or newer).
 
 1. Create the build environment (conda-forge compilers, CMake, Ninja, GSL, FFTW, Boost, libtiff, delocate). Its
    Python is the Python of the wheel; for Python 3.12 change `python=3.11` and the name (e.g. `ba_builder_py312`):
@@ -67,7 +67,7 @@ BornAgain 23.0, 24.1 and 25.0.0 for Python 3.11 and 3.12 (an M4 Pro Mac, Novembe
    into `repositories/` there; a few minutes on an M4 Pro):
    ```bash
    mkdir -p ~/bornagain_build
-   BA_BUILD_DIR=~/bornagain_build bash tools/bornagain_macos/build_arm64.sh ba23      # or ba24, ba25
+   BA_BUILD_DIR=~/bornagain_build bash tools/bornagain_macos/build_arm64.sh ba23      # or ba24, ba25, ba251
    # Python 3.12: BUILD_ENV_NAME=ba_builder_py312 BA_BUILD_DIR=~/bornagain_build bash tools/bornagain_macos/build_arm64.sh ba23
    ```
    The wheel is written to `~/bornagain_build/wheels/plain/`; it still loads its libraries from the build folders.
@@ -92,6 +92,7 @@ BornAgain 23.0, 24.1 and 25.0.0 for Python 3.11 and 3.12 (an M4 Pro Mac, Novembe
    | 23.0 | v2.0.1 | v0.3.2 |
    | 24.1 | v4.1.0 | v0.4.0 |
    | 25.0.0 | v4.1.0 | v0.5.1 |
+   | 25.1.0 | v4.1.0 | v0.5.1 |
 
    Configure BornAgain with the Python interpreter of the target environment (`-DPython3_EXECUTABLE=<python 3.11>`), then build the wheel with `ninja ba_wheel`.
 

@@ -9,6 +9,7 @@
    .. autosummary::
    
       bornagain_major_version
+      bornagain_version
       builtin_implementations
       declared_bornagain_versions
       describe_models

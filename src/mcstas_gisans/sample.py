@@ -30,14 +30,20 @@ _UNTESTED_WARNED = set()  # (model, folder) already warned about in this process
 VERSION_DIR = re.compile(r'^ba(\d+)$')
 
 
-def bornagain_major_version() -> int:
-    """Major version of the installed BornAgain."""
+def bornagain_version() -> Tuple[int, int]:
+    """(major, minor) version of the installed BornAgain (e.g. (25, 1) for 25.1.0, (23, 0) for 23.0)."""
     import bornagain
     version = getattr(bornagain, 'version_str', None)
     if version is None:
         from importlib.metadata import version as package_version
         version = package_version('bornagain')
-    return int(str(version).split('.')[0])
+    parts = str(version).split('.')
+    return int(parts[0]), int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+
+
+def bornagain_major_version() -> int:
+    """Major version of the installed BornAgain."""
+    return bornagain_version()[0]
 
 
 def declared_bornagain_versions(path: str) -> Optional[Tuple[int, int]]:

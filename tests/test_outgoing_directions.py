@@ -56,7 +56,10 @@ def _substrate():
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_rays_use_the_directions_bornagain_evaluates(monkeypatch, seed):
     """Every intensity must go to the direction at which BornAgain evaluated it: the ray angles are
-    the bin centres of the (randomly shifted) BornAgain detector, in the order of the intensities."""
+    the bin centres of the (randomly shifted) BornAgain detector, in the order of the intensities. BornAgain's
+    SphericalDetector is a flat panel: its pixels are equal in tan(angle) (the true angles on its axes since 25.1,
+    #1465), while the rays use equal angle bins; the difference is up to ~5e-6 rad here (1.4e-3 bin, alpha up to 2 deg),
+    far below the direction bins, so the comparison allows 1e-2 bin (an ordering or offset error would be >= half a bin)."""
     import numpy as np
     from bornagain import deg
     from mcstas_gisans import run
@@ -75,8 +78,8 @@ def test_rays_use_the_directions_bornagain_evaluates(monkeypatch, seed):
     weights, alpha_f, phi_f, _ = run._execute_bornagain_simulation(_substrate(), 6.0, alpha_i, 1.0, [], params, rng=rng)
 
     phi_centres, alpha_centres = detectors[0]
-    np.testing.assert_allclose(phi_f, phi_centres, atol=1e-12)
-    np.testing.assert_allclose(alpha_f[::-1], alpha_centres, atol=1e-12)
+    np.testing.assert_allclose(phi_f, phi_centres, rtol=0, atol=1e-2 * 1.4 / n_h)
+    np.testing.assert_allclose(alpha_f[::-1], alpha_centres, rtol=0, atol=1e-2 * (2.0 - 0.1) / n_v)
     # ordering: the specular reflection of a bare substrate is the brightest ray, at alpha_f = alpha_i, phi_f = 0
     alpha_grid, phi_grid = np.meshgrid(alpha_f, phi_f)
     brightest = np.argmax(weights)

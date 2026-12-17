@@ -418,8 +418,9 @@ results and scripts made with 2.0.0 must be revisited (see *Changed* and
   reflection and transmission use the effective refractive index of layers with
   particles); `--no_use_avg_materials` switches it off (the previous default, and
   the default of BornAgain 21-23). All fit scripts used the option already.
-- **Dependencies**: BornAgain 21 to 25.0 (`bornagain>=21.0,<25.1`; 25.1 is excluded until checked, its results
-  differ by up to 0.6 %; 23.0 is the default in
+- **Dependencies**: BornAgain 21 to 25 (`bornagain>=21.0,<26`; BornAgain 25.1 corrects the flat-panel geometry of
+  its detector (#1465): the evaluated directions move by ~1e-6 rad, the coarse reference tests by up to 0.6 %, so
+  the tests have references per BornAgain version (`tests/bornagain_references.py`); 23.0 is the default in
   `conda.yml`; not every built-in sample model is available with every version: all with
   22 and 23, the `ba21/` models with 21, `silica_100nm_air` and the liquid-surface models
   with 24 and 25, with the same results as 23 with average materials; BornAgain 25

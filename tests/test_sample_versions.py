@@ -106,8 +106,22 @@ def test_reference_results_with_the_installed_bornagain(name):
     folder, _ = select_implementation(name, IMPLEMENTATIONS[name], bornagain_major_version())
     if folder not in REFERENCES.get(name, {}):
         pytest.skip(f'no reference results for {folder}/{name}.py')
+    from bornagain_references import for_installed_bornagain
     reference = REFERENCES[name][folder]
-    reference = reference.get('newer', {}).get(str(bornagain_major_version()), reference)
+    reference = for_installed_bornagain({folder[2:]: reference, **reference.get('newer', {})})
     module = Sample(0.1, 0.1, name, None).get_module()
     assert simulate(module, True) == pytest.approx(reference['avg_materials'], rel=1e-6)
     assert simulate(module, False) == pytest.approx(reference['plain'], rel=1e-6)
+
+
+@pytest.mark.parametrize('version, expected', [((21, 2), 'a'), ((24, 1), 'a'), ((25, 0), 'b'), ((25, 1), 'c'),
+                                               ((25, 3), 'c'), ((26, 0), 'c')])
+def test_the_newest_reference_not_newer_than_the_installed_version_applies(version, expected):
+    from bornagain_references import for_installed_bornagain
+    assert for_installed_bornagain({'21': 'a', '25.0': 'b', '25.1': 'c'}, version) == expected
+
+
+def test_no_reference_for_an_older_version_is_an_error():
+    from bornagain_references import for_installed_bornagain
+    with pytest.raises(KeyError, match='no reference for BornAgain 20.1'):
+        for_installed_bornagain({'21': 'a'}, (20, 1))
